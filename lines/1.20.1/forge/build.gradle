@@ -1,0 +1,61 @@
+plugins {
+    id "java"
+}
+
+base {
+    archivesName = "xcore-${minecraft_version}-forge"
+}
+
+def libRoot = file("../../../_libs")
+
+def mcJarFg = file("${libRoot}/minecraft-1.20.1-forge-official.jar")
+def mcJar = mcJarFg.exists() ? mcJarFg : file("${libRoot}/minecraft-1.20.1-mojmap.jar")
+def forgeUniversal = file("${libRoot}/forge-1.20.1-${forge_version}-universal.jar")
+
+def sideLibs = fileTree(dir: libRoot, include: ["*.jar"],
+        exclude: ["minecraft-*.jar", "forge-*.jar", "fmlcore-*.jar", "fmlloader-*.jar",
+                  "eventbus-*.jar", "forgespi-*.jar", "coremods-*.jar", "accesstransformers-*.jar"])
+
+dependencies {
+    compileOnly files(mcJar)
+    compileOnly files(forgeUniversal)
+    compileOnly files(file("${libRoot}/fmlcore-1.20.1-${forge_version}.jar"))
+    compileOnly files(file("${libRoot}/fmlloader-1.20.1-${forge_version}.jar"))
+    compileOnly files(file("${libRoot}/eventbus-6.0.5.jar"))
+    compileOnly files(file("${libRoot}/forgespi-7.0.1.jar"))
+    compileOnly files(file("${libRoot}/coremods-5.2.4.jar"))
+    compileOnly files(file("${libRoot}/accesstransformers-8.0.4.jar"))
+
+    compileOnly files(file("${libRoot}/javafmllanguage-1.20.1-${forge_version}.jar"))
+    compileOnly files(sideLibs)
+}
+
+processResources {
+    inputs.property "version", project.version
+    filesMatching(["META-INF/mods.toml"]) {
+        expand "version": project.version
+    }
+}
+
+tasks.register("devJar", Jar) {
+    archiveClassifier = "dev"
+    from sourceSets.main.output
+}
+
+apply plugin: "maven-publish"
+group = "com.xiuming"
+publishing {
+    publications {
+        maven(MavenPublication) {
+            from components.java
+            artifactId = base.archivesName.get()
+            artifact(tasks.named("devJar")) { classifier = "dev" }
+        }
+    }
+    repositories {
+        maven {
+            name = "local"
+            url = rootProject.uri("../../../_local_maven")
+        }
+    }
+}

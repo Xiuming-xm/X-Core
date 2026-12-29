@@ -1,0 +1,14 @@
+.gradle/
+build/
+out/
+run/
+run-selftest/
+run-selftest-logs/
+logs/
+*.log
+*.bak
+*.tmp
+.idea/
+*.iml
+.vscode/
+.DS_Store

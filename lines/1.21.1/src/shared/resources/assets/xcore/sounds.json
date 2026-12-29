@@ -1,0 +1,34 @@
+{
+  "ui.hover": {
+    "subtitle": "subtitles.xcore.ui.hover",
+    "sounds": [
+      {
+        "name": "xcore:ui/hover"
+      }
+    ]
+  },
+  "ui.click": {
+    "subtitle": "subtitles.xcore.ui.click",
+    "sounds": [
+      {
+        "name": "xcore:ui/click"
+      }
+    ]
+  },
+  "ui.open": {
+    "subtitle": "subtitles.xcore.ui.open",
+    "sounds": [
+      {
+        "name": "xcore:ui/open"
+      }
+    ]
+  },
+  "ui.close": {
+    "subtitle": "subtitles.xcore.ui.close",
+    "sounds": [
+      {
+        "name": "xcore:ui/close"
+      }
+    ]
+  }
+}

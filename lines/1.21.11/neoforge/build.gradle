@@ -1,0 +1,45 @@
+plugins {
+    id "java"
+}
+
+base {
+    archivesName = "xcore-${minecraft_version}-neoforge"
+}
+
+def sharedLibs = fileTree(dir: file("../../../_libs"), include: ["*.jar"], exclude: ["minecraft-*.jar", "datafixerupper-*.jar", "neoforge-*.jar"])
+
+def dfuJar = file("../../../_libs/datafixerupper-" + (minecraft_version == '1.21.11' ? '9.0.19' : '8.0.16') + ".jar")
+
+def neoForgeJar = file("../../../_libs/neoforge-" + (minecraft_version == '1.21.11' ? '21.11.48' : '21.1.248') + "-universal.jar")
+dependencies {
+    compileOnly files(file("../../../_libs/minecraft-${minecraft_version}-mojmap.jar"))
+    compileOnly files(dfuJar)
+    compileOnly files(neoForgeJar)
+    compileOnly files(sharedLibs)
+}
+
+processResources {
+    inputs.property "version", project.version
+    filesMatching(["META-INF/neoforge.mods.toml"]) {
+        expand "version": project.version
+    }
+}
+
+apply plugin: "maven-publish"
+
+group = "com.xiuming"
+
+publishing {
+    publications {
+        maven(MavenPublication) {
+            from components.java
+            artifactId = base.archivesName.get()
+        }
+    }
+    repositories {
+        maven {
+            name = "local"
+            url = rootProject.uri("../../../_local_maven")
+        }
+    }
+}

@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "xcore",
+  "version": "${version}",
+  "name": "X-Core",
+  "description": "X series shared core: config model, highlight spec, logging, platform abstraction.",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.xiuming.xcore.fabric.XCoreFabric"],
+    "client": ["com.xiuming.xcore.fabric.XCoreFabricClient"],
+    "modmenu": ["com.xiuming.xcore.fabric.XCoreModMenu"]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": ">=1.21.11 <1.21.12",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "modmenu": ">=17.0.0"
+  }
+}
