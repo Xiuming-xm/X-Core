@@ -90,6 +90,11 @@ public final class ConfigSchema
         return out;
     }
 
+    public List<com.xiuming.xcore.layout.ComponentSpec> components()
+    {
+        return com.xiuming.xcore.layout.Layouts.specsOf(this);
+    }
+
     public OptionSpec find(String id)
     {
         return this.byId.get(id);

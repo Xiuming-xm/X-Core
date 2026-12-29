@@ -2,7 +2,9 @@ package com.xiuming.xcore.client;
 
 import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -12,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 
 import com.xiuming.xcore.config.ConfigGroup;
+import com.xiuming.xcore.client.sdf.SdfRectRenderer;
 import com.xiuming.xcore.config.ConfigSchema;
 import com.xiuming.xcore.config.ConfigScreens;
 import com.xiuming.xcore.config.ConfigStore;
@@ -25,6 +28,11 @@ import com.xiuming.xcore.config.OptionSpec;
 import com.xiuming.xcore.config.OptionValue;
 import com.xiuming.xcore.config.StructuredListValue;
 import com.xiuming.xcore.gui.GuiTheme;
+import com.xiuming.xcore.layout.ComponentSpec;
+import com.xiuming.xcore.layout.LayoutRegion;
+import com.xiuming.xcore.layout.LayoutStore;
+import com.xiuming.xcore.layout.Layouts;
+import com.xiuming.xcore.layout.ResolvedLayout;
 import com.xiuming.xcore.text.SearchText;
 
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -97,6 +105,8 @@ public abstract class ConfigScreenBase extends Screen
 
     final ConfigStore store;
     final ConfigSchema schema;
+    private LayoutStore componentLayout;
+    private boolean componentLayoutLoaded;
     final List<Row> rows = new ArrayList<Row>();
     final Set<String> collapsed = new HashSet<String>();
     final Set<String> expanded = new HashSet<String>();
@@ -1962,6 +1972,68 @@ public abstract class ConfigScreenBase extends Screen
         return true;
     }
 
+    LayoutStore layoutStore()
+    {
+        if (!this.componentLayoutLoaded)
+        {
+            this.componentLayoutLoaded = true;
+            final Path ui = ConfigUiState.uiFileForTest(this.store);
+
+            if (ui != null && this.schema != null)
+            {
+                final Path file = ui.resolveSibling("layout").resolve(this.schema.ownerId() + ".json");
+                this.componentLayout = Layouts.of(file, this.schema);
+            }
+        }
+
+        return this.componentLayout;
+    }
+
+    private List<ConfigGroup> orderedGroups()
+    {
+        final LayoutStore ls = this.layoutStore();
+
+        if (ls == null)
+        {
+            return this.schema.groups();
+        }
+
+        final List<ConfigGroup> out = new ArrayList<ConfigGroup>();
+        final ResolvedLayout resolved = ls.resolved();
+
+        for (final ComponentSpec spec : resolved.components(LayoutRegion.LIST))
+        {
+            final String id = spec.id();
+
+            if (id.startsWith("group:"))
+            {
+                final ConfigGroup group = this.schema.findGroup(id.substring(6));
+
+                if (group != null && out.indexOf(group) < 0)
+                {
+                    out.add(group);
+                }
+            }
+        }
+
+        return out;
+    }
+
+    private List<ConfigGroup> orderedRootGroups()
+    {
+        final List<ConfigGroup> out = new ArrayList<ConfigGroup>();
+
+        for (final ConfigGroup group : this.orderedGroups())
+        {
+            if (group.parentId() == null)
+            {
+                out.add(group);
+            }
+        }
+
+        return out;
+    }
+
     void rebuild()
     {
         this.rows.clear();
@@ -2008,7 +2080,7 @@ public abstract class ConfigScreenBase extends Screen
         }
         else
         {
-            for (final ConfigGroup group : this.schema.groups())
+            for (final ConfigGroup group : this.orderedGroups())
             {
                 if (group.debugOnly() && !this.showDebug)
                 {
@@ -2048,7 +2120,7 @@ public abstract class ConfigScreenBase extends Screen
         final Map<String, List<ConfigGroup>> categories = new LinkedHashMap<String, List<ConfigGroup>>();
         final List<ConfigGroup> uncategorized = new ArrayList<ConfigGroup>();
 
-        for (final ConfigGroup group : this.schema.rootGroups())
+        for (final ConfigGroup group : this.orderedRootGroups())
         {
             if (group.debugOnly() && !this.showDebug)
             {
@@ -2480,6 +2552,31 @@ public abstract class ConfigScreenBase extends Screen
             }
 
             out.add(spec);
+        }
+
+        final LayoutStore ls = this.layoutStore();
+
+        if (ls != null)
+        {
+            final ResolvedLayout resolved = ls.resolved();
+            final List<OptionSpec> ordered = new ArrayList<OptionSpec>();
+
+            for (final ComponentSpec child : resolved.children("group:" + groupId))
+            {
+                final String optionId = child.id().startsWith("option:") ? child.id().substring(7) : child.id();
+
+                for (final OptionSpec spec : out)
+                {
+                    if (spec.id().equals(optionId))
+                    {
+                        ordered.add(spec);
+                        break;
+                    }
+                }
+            }
+
+            out.clear();
+            out.addAll(ordered);
         }
 
         return out;
@@ -3259,14 +3356,16 @@ public abstract class ConfigScreenBase extends Screen
         graphics.pose().translate((double) offsetX, (double) offsetY, 0.0D);
 
         final GuiDraw2D d = new GuiDraw2D(graphics);
-        this.box(d, 0.0F, 0.0F, this.panelW(), this.panelH(), 12.0F,
-                tint(this.theme.panel(), 0xF5), this.theme.border());
-        this.compactHeader(graphics, d, lmx, lmy);
-        this.content(graphics, d, lmx, lmy);
-        this.bottomBar(graphics, d, lmx, lmy);
-        this.hint = "";
-        this.tooltip(graphics, lmx, lmy);
-        this.drawNotices(graphics, d);
+        SdfRectRenderer.beginBatch(graphics);
+
+        try
+        {
+            this.drawCompactBody(graphics, d, lmx, lmy);
+        }
+        finally
+        {
+            SdfRectRenderer.endBatch(graphics);
+        }
 
         graphics.pose().popPose();
         graphics.flush();
@@ -3339,6 +3438,35 @@ public abstract class ConfigScreenBase extends Screen
         graphics.pose().pushPose();
         graphics.pose().scale(scale, scale, 1.0F);
 
+        SdfRectRenderer.beginBatch(graphics);
+
+        try
+        {
+            this.drawFrame(graphics, d, lmx, lmy, surface, aHead, aSide, aBody);
+        }
+        finally
+        {
+            SdfRectRenderer.endBatch(graphics);
+        }
+        graphics.pose().popPose();
+        graphics.flush();
+        RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+    }
+
+    private void drawCompactBody(GuiGraphics graphics, GuiDraw2D d, int lmx, int lmy)
+    {
+        this.box(d, 0.0F, 0.0F, this.panelW(), this.panelH(), 12.0F,
+                tint(this.theme.panel(), 0xF5), this.theme.border());
+        this.compactHeader(graphics, d, lmx, lmy);
+        this.content(graphics, d, lmx, lmy);
+        this.bottomBar(graphics, d, lmx, lmy);
+        this.hint = "";
+        this.tooltip(graphics, lmx, lmy);
+        this.drawNotices(graphics, d);
+    }
+
+    private void drawFrame(GuiGraphics graphics, GuiDraw2D d, int lmx, int lmy, int surface, int aHead, int aSide, int aBody)
+    {
         d.rect(0, 0, this.panelW(), HEADER_H, tint(surface, aHead));
         d.rect(0, HEADER_H, this.sidebarW(), this.panelH() - HEADER_H, tint(surface, aSide));
         d.rect(this.sidebarW(), HEADER_H, this.panelW() - this.sidebarW(), this.panelH() - HEADER_H, tint(surface, aBody));
@@ -3352,9 +3480,6 @@ public abstract class ConfigScreenBase extends Screen
 
         this.tooltip(graphics, lmx, lmy);
         this.drawNotices(graphics, d);
-        graphics.pose().popPose();
-        graphics.flush();
-        RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
     }
 
     private void header(GuiGraphics graphics, GuiDraw2D d)
@@ -4160,6 +4285,8 @@ public abstract class ConfigScreenBase extends Screen
 
     private void pushClip(GuiGraphics graphics, int x1, int y1, int x2, int y2)
     {
+        SdfRectRenderer.flush(graphics);
+
         int left = x1;
         int top = y1;
         int right = x2;
@@ -4196,6 +4323,7 @@ public abstract class ConfigScreenBase extends Screen
             return;
         }
 
+        SdfRectRenderer.flush(graphics);
         this.clipRects.pop();
         graphics.disableScissor();
     }
@@ -4303,6 +4431,8 @@ public abstract class ConfigScreenBase extends Screen
         {
             return;
         }
+
+        SdfRectRenderer.flush(graphics);
 
         final float s = this.textScale();
 
@@ -5296,6 +5426,7 @@ public abstract class ConfigScreenBase extends Screen
                 final String id = entries.get(i);
                 final ListKind kind = spec.listKind();
                 final ItemStack icon = ListCatalog.icon(kind, id);
+                SdfRectRenderer.flush(graphics);
                 graphics.renderItem(icon, left + indent + 4, mid - 8);
                 final String name = ListCatalog.displayName(kind, id);
                 final boolean special = kind.supportsDetail() && !ListTargets.detail(kind, id).isEmpty();

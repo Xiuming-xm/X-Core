@@ -35,6 +35,15 @@ public final class SdfRectRenderer
     private static boolean tried;
     private static boolean lineTried;
 
+    private static BufferBuilder batchBuffer;
+    private static boolean batchLine;
+    private static boolean batchActive;
+    private static GuiGraphics batchGraphics;
+    private static long batchShapes;
+    private static long batchFlushes;
+    private static long totalShapes;
+    private static long totalFlushes;
+
     private SdfRectRenderer()
     {
     }
@@ -82,6 +91,161 @@ public final class SdfRectRenderer
         return lineShader != null;
     }
 
+    public static void beginBatch(GuiGraphics graphics)
+    {
+        batchGraphics = graphics;
+        batchActive = true;
+    }
+
+    public static void endBatch(GuiGraphics graphics)
+    {
+        flush(graphics);
+        batchActive = false;
+        batchGraphics = null;
+    }
+
+    public static void flush(GuiGraphics graphics)
+    {
+        if (batchBuffer == null)
+        {
+            return;
+        }
+
+        final BufferBuilder buffer = batchBuffer;
+        final boolean line = batchLine;
+        final GuiGraphics target = graphics != null ? graphics : batchGraphics;
+        batchBuffer = null;
+
+        if (target == null)
+        {
+            return;
+        }
+
+        target.flush();
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.disableCull();
+        RenderSystem.setShader(line ? () -> lineShader : () -> shader);
+        RenderSystem.disableDepthTest();
+        BufferUploader.drawWithShader(buffer.buildOrThrow());
+        RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.enableDepthTest();
+        batchFlushes++;
+        totalFlushes++;
+    }
+
+    public static boolean batching()
+    {
+        return batchActive;
+    }
+
+    public static long batchShapeCount()
+    {
+        return batchShapes;
+    }
+
+    public static long batchFlushCount()
+    {
+        return batchFlushes;
+    }
+
+    public static long totalShapeCount()
+    {
+        return totalShapes;
+    }
+
+    public static long totalFlushCount()
+    {
+        return totalFlushes;
+    }
+
+    public static void resetStats()
+    {
+        batchShapes = 0;
+        batchFlushes = 0;
+        totalShapes = 0;
+        totalFlushes = 0;
+    }
+
+    private static BufferBuilder acquire(boolean line)
+    {
+        if (!batchActive)
+        {
+            return null;
+        }
+
+        if (batchBuffer != null && batchLine != line)
+        {
+            flush(batchGraphics);
+        }
+
+        if (batchBuffer == null)
+        {
+            if (line ? !linesAvailable() : !available())
+            {
+                return null;
+            }
+
+            batchLine = line;
+            batchBuffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, FORMAT);
+        }
+
+        return batchBuffer;
+    }
+
+    public static void segments(GuiGraphics graphics, float[] pts, int[] colors, float[] widths, int count)
+    {
+        if (count <= 0 || pts == null || pts.length < count * 4 || colors == null || colors.length < count)
+        {
+            return;
+        }
+
+        if (!linesAvailable())
+        {
+            return;
+        }
+
+        final Matrix4f pose = graphics.pose().last().pose();
+        final BufferBuilder batched = acquire(true);
+
+        if (batched != null)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                final float w = widths != null && i < widths.length ? widths[i] : 1.0F;
+                appendCapsule(batched, pose, pts[i * 4], pts[i * 4 + 1], pts[i * 4 + 2], pts[i * 4 + 3], w, colors[i]);
+                batchShapes++;
+                totalShapes++;
+            }
+
+            return;
+        }
+
+        graphics.flush();
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.disableCull();
+        RenderSystem.setShader(() -> lineShader);
+        final BufferBuilder buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, FORMAT);
+
+        for (int i = 0; i < count; i++)
+        {
+            final float w = widths != null && i < widths.length ? widths[i] : 1.0F;
+            appendCapsule(buffer, pose, pts[i * 4], pts[i * 4 + 1], pts[i * 4 + 2], pts[i * 4 + 3], w, colors[i]);
+        }
+
+        RenderSystem.disableDepthTest();
+        BufferUploader.drawWithShader(buffer.buildOrThrow());
+        RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.enableDepthTest();
+        totalShapes += count;
+        totalFlushes++;
+    }
+
     public static void capsule(GuiGraphics graphics, float x1, float y1, float x2, float y2, float width, int argb)
     {
         final float[] points = {x1, y1, x2, y2};
@@ -101,6 +265,21 @@ public final class SdfRectRenderer
         }
 
         final Matrix4f pose = graphics.pose().last().pose();
+        final BufferBuilder batched = acquire(true);
+
+        if (batched != null)
+        {
+            for (int i = 0; i + 1 < count; i++)
+            {
+                appendCapsule(batched, pose, points[i * 2], points[i * 2 + 1], points[i * 2 + 2],
+                        points[i * 2 + 3], width, argb);
+                batchShapes++;
+                totalShapes++;
+            }
+
+            return;
+        }
+
         graphics.flush();
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
@@ -121,6 +300,8 @@ public final class SdfRectRenderer
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.enableDepthTest();
+        totalShapes++;
+        totalFlushes++;
     }
 
     private static void appendCapsule(BufferBuilder buffer, Matrix4f pose, float x1, float y1, float x2, float y2,
@@ -209,6 +390,9 @@ public final class SdfRectRenderer
         lineTried = false;
         shader = null;
         lineShader = null;
+        batchBuffer = null;
+        batchActive = false;
+        batchGraphics = null;
     }
 
     public static void rect(GuiGraphics graphics, float x0, float y0, float x1, float y1, float radius, float thickness,
@@ -226,6 +410,18 @@ public final class SdfRectRenderer
         final int thicknessPacked = pack(thickness, 8191);
         final int packed = (primitive << 13) | thicknessPacked;
         final Matrix4f pose = graphics.pose().last().pose();
+        final BufferBuilder batched = acquire(false);
+
+        if (batched != null)
+        {
+            vertex(batched, pose, x0, y0, 0.0F, 0.0F, argb, width, height, radiusPacked, packed);
+            vertex(batched, pose, x0, y1, 0.0F, 1.0F, argb, width, height, radiusPacked, packed);
+            vertex(batched, pose, x1, y1, 1.0F, 1.0F, argb, width, height, radiusPacked, packed);
+            vertex(batched, pose, x1, y0, 1.0F, 0.0F, argb, width, height, radiusPacked, packed);
+            batchShapes++;
+            totalShapes++;
+            return;
+        }
 
         graphics.flush();
         RenderSystem.enableBlend();
@@ -246,6 +442,8 @@ public final class SdfRectRenderer
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.enableDepthTest();
+        totalShapes++;
+        totalFlushes++;
     }
 
     public static void triangleDown(GuiGraphics graphics, float centerX, float centerY, float width, float height,

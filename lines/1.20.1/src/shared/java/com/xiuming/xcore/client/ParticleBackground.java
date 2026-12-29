@@ -21,6 +21,10 @@ public final class ParticleBackground
     private float[] speedScale = new float[0];
     private float[] activation = new float[0];
     private int count;
+    private float[] segPts = new float[0];
+    private int[] segColors = new int[0];
+    private float[] segWidths = new float[0];
+    private int segCount;
     private int width = -1;
     private int height = -1;
     private long lastFrameNanos;
@@ -135,6 +139,8 @@ public final class ParticleBackground
         final int lineRgb = adaptedLine & 0x00FFFFFF;
         final float lineGain = 1.0F + 0.95F * light;
         final float baseActFactor = 0.35F + 0.30F * light;
+        final boolean sdfLines = com.xiuming.xcore.client.sdf.SdfRectRenderer.linesAvailable();
+        this.segCount = 0;
         int drawn = 0;
 
         for (int i = 0; i < this.count && drawn < MAX_LINES; i++)
@@ -166,7 +172,7 @@ public final class ParticleBackground
                     continue;
                 }
 
-                drawLine(graphics, this.px[i], this.py[i], this.px[j], this.py[j],
+                this.queueOrDrawLine(graphics, sdfLines, this.px[i], this.py[i], this.px[j], this.py[j],
                         (Math.min(alpha, 255) << 24) | lineRgb);
                 drawn++;
             }
@@ -217,7 +223,7 @@ public final class ParticleBackground
                         continue;
                     }
 
-                    drawLine(graphics, this.px[i], this.py[i], this.px[j], this.py[j],
+                    this.queueOrDrawLine(graphics, sdfLines, this.px[i], this.py[i], this.px[j], this.py[j],
                             (Math.min(alpha, 255) << 24) | lineRgb);
                     mouseLines++;
                 }
@@ -227,12 +233,71 @@ public final class ParticleBackground
         final int particleDraw = light > 0.01F
                 ? boostAlpha(adaptedParticle, 0.72F + 0.28F * light) : adaptedParticle;
         final int dotR = light > 0.5F ? 2 : 1;
-        for (int i = 0; i < this.count; i++)
+
+        if (sdfLines)
         {
-            final int x = (int) this.px[i];
-            final int y = (int) this.py[i];
-            graphics.fill(x - dotR, y - dotR, x + dotR, y + dotR, particleDraw);
+            final float dotWidth = dotR * 2.0F + 0.6F;
+
+            for (int i = 0; i < this.count; i++)
+            {
+                this.addSeg(this.px[i], this.py[i], this.px[i], this.py[i], particleDraw, dotWidth);
+            }
+
+            if (this.segCount > 0)
+            {
+                com.xiuming.xcore.client.sdf.SdfRectRenderer.segments(graphics, this.segPts, this.segColors,
+                        this.segWidths, this.segCount);
+            }
         }
+        else
+        {
+            for (int i = 0; i < this.count; i++)
+            {
+                final int x = (int) this.px[i];
+                final int y = (int) this.py[i];
+                graphics.fill(x - dotR, y - dotR, x + dotR, y + dotR, particleDraw);
+            }
+        }
+    }
+
+    private void queueOrDrawLine(GuiGraphics graphics, boolean sdfLines, float x1, float y1, float x2, float y2,
+            int argb)
+    {
+        if (sdfLines)
+        {
+            this.addSeg(x1, y1, x2, y2, argb, 1.0F);
+        }
+        else
+        {
+            drawLine(graphics, x1, y1, x2, y2, argb);
+        }
+    }
+
+    private void addSeg(float x1, float y1, float x2, float y2, int argb, float width)
+    {
+        final int at = this.segCount;
+
+        if (this.segPts.length < (at + 1) * 4)
+        {
+            final int cap = Math.max(16, at + 64);
+            final float[] np = new float[cap * 4];
+            final int[] nc = new int[cap];
+            final float[] nw = new float[cap];
+            System.arraycopy(this.segPts, 0, np, 0, at * 4);
+            System.arraycopy(this.segColors, 0, nc, 0, at);
+            System.arraycopy(this.segWidths, 0, nw, 0, at);
+            this.segPts = np;
+            this.segColors = nc;
+            this.segWidths = nw;
+        }
+
+        this.segPts[at * 4] = x1;
+        this.segPts[at * 4 + 1] = y1;
+        this.segPts[at * 4 + 2] = x2;
+        this.segPts[at * 4 + 3] = y2;
+        this.segColors[at] = argb;
+        this.segWidths[at] = width;
+        this.segCount = at + 1;
     }
 
     private static int adaptForTheme(int argb, float light, float targetLum)

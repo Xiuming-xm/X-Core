@@ -2,7 +2,9 @@ package com.xiuming.xcore.client;
 
 import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -25,6 +27,11 @@ import com.xiuming.xcore.config.OptionSpec;
 import com.xiuming.xcore.config.OptionValue;
 import com.xiuming.xcore.config.StructuredListValue;
 import com.xiuming.xcore.gui.GuiTheme;
+import com.xiuming.xcore.layout.ComponentSpec;
+import com.xiuming.xcore.layout.LayoutRegion;
+import com.xiuming.xcore.layout.LayoutStore;
+import com.xiuming.xcore.layout.Layouts;
+import com.xiuming.xcore.layout.ResolvedLayout;
 import com.xiuming.xcore.text.SearchText;
 
 import net.minecraft.client.Minecraft;
@@ -78,6 +85,8 @@ public abstract class ConfigScreenBase extends Screen
 
     final ConfigStore store;
     final ConfigSchema schema;
+    private LayoutStore componentLayout;
+    private boolean componentLayoutLoaded;
     final List<Row> rows = new ArrayList<Row>();
     final Set<String> collapsed = new HashSet<String>();
     final Set<String> expanded = new HashSet<String>();
@@ -1937,6 +1946,53 @@ public abstract class ConfigScreenBase extends Screen
         return true;
     }
 
+    LayoutStore layoutStore()
+    {
+        if (!this.componentLayoutLoaded)
+        {
+            this.componentLayoutLoaded = true;
+            final Path ui = ConfigUiState.uiFileForTest(this.store);
+
+            if (ui != null && this.schema != null)
+            {
+                final Path file = ui.resolveSibling("layout").resolve(this.schema.ownerId() + ".json");
+                this.componentLayout = Layouts.of(file, this.schema);
+            }
+        }
+
+        return this.componentLayout;
+    }
+
+    private List<ConfigGroup> orderedGroups()
+    {
+        final LayoutStore ls = this.layoutStore();
+
+        if (ls == null)
+        {
+            return this.schema.groups();
+        }
+
+        final List<ConfigGroup> out = new ArrayList<ConfigGroup>();
+        final ResolvedLayout resolved = ls.resolved();
+
+        for (final ComponentSpec spec : resolved.components(LayoutRegion.LIST))
+        {
+            final String id = spec.id();
+
+            if (id.startsWith("group:"))
+            {
+                final ConfigGroup group = this.schema.findGroup(id.substring(6));
+
+                if (group != null && out.indexOf(group) < 0)
+                {
+                    out.add(group);
+                }
+            }
+        }
+
+        return out;
+    }
+
     void rebuild()
     {
         this.rows.clear();
@@ -1983,7 +2039,7 @@ public abstract class ConfigScreenBase extends Screen
         }
         else
         {
-            for (final ConfigGroup group : this.schema.groups())
+            for (final ConfigGroup group : this.orderedGroups())
             {
                 if (group.debugOnly() && !this.showDebug)
                 {
@@ -2018,7 +2074,7 @@ public abstract class ConfigScreenBase extends Screen
         final Map<String, List<ConfigGroup>> categories = new LinkedHashMap<String, List<ConfigGroup>>();
         final List<ConfigGroup> uncategorized = new ArrayList<ConfigGroup>();
 
-        for (final ConfigGroup group : this.schema.groups())
+        for (final ConfigGroup group : this.orderedGroups())
         {
             if (group.debugOnly() && !this.showDebug)
             {
@@ -2271,6 +2327,31 @@ public abstract class ConfigScreenBase extends Screen
             }
 
             out.add(spec);
+        }
+
+        final LayoutStore ls = this.layoutStore();
+
+        if (ls != null)
+        {
+            final ResolvedLayout resolved = ls.resolved();
+            final List<OptionSpec> ordered = new ArrayList<OptionSpec>();
+
+            for (final ComponentSpec child : resolved.children("group:" + groupId))
+            {
+                final String optionId = child.id().startsWith("option:") ? child.id().substring(7) : child.id();
+
+                for (final OptionSpec spec : out)
+                {
+                    if (spec.id().equals(optionId))
+                    {
+                        ordered.add(spec);
+                        break;
+                    }
+                }
+            }
+
+            out.clear();
+            out.addAll(ordered);
         }
 
         return out;
