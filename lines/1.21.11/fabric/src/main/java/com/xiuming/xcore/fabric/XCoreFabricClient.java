@@ -19,6 +19,8 @@ public final class XCoreFabricClient implements ClientModInitializer
     {
 
         com.xiuming.xcore.client.Highlights.registerPipelinesFabric();
+
+        com.xiuming.xcore.client.sdf.SdfPipelines.registerFabric();
         ConfigTextBridge.install();
         DemoConfig.init(FabricLoader.getInstance().getGameDir());
         XCore.installConfigUi(new ClientConfigUi((store, titleKey) -> new XCoreConfigScreen(store, null, titleKey)));

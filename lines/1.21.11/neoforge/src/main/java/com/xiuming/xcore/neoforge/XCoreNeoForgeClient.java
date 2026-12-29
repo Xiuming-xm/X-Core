@@ -37,6 +37,8 @@ final class XCoreNeoForgeClient
 
         modBus.addListener(net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent.class,
                 event -> com.xiuming.xcore.client.Highlights.registerPipelines(event::registerPipeline));
+        modBus.addListener(net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent.class,
+                event -> com.xiuming.xcore.client.sdf.SdfPipelines.register(event::registerPipeline));
         DemoFeatures.install();
         DemoFeatures.registerBind();
 

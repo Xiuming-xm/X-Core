@@ -80,6 +80,25 @@ public final class Highlights implements HighlightSink
     private volatile int lastThroughSpecs;
     private volatile int lastCulledFrustum;
     private volatile int lastBudgetDropped;
+    private volatile int geometryRebuilds;
+    private volatile int geometryCacheHits;
+
+    private final java.util.HashMap<Long, CachedQuads> quadCache = new java.util.HashMap<Long, CachedQuads>();
+    private static float[] captureBuf;
+    private static int captureLen;
+    private static float pulseOverride = -1.0F;
+
+    private static final class CachedQuads
+    {
+        final float[] data;
+        final int length;
+
+        CachedQuads(float[] data, int length)
+        {
+            this.data = data;
+            this.length = length;
+        }
+    }
 
     private Highlights()
     {
@@ -211,8 +230,8 @@ public final class Highlights implements HighlightSink
     public int lastCulledFrustum() { return this.lastCulledFrustum; }
     public int lastBudgetDropped() { return this.lastBudgetDropped; }
     public int lastGpuBoxes() { return 0; }
-    public int geometryRebuilds() { return 0; }
-    public int geometryCacheHits() { return 0; }
+    public int geometryRebuilds() { return this.geometryRebuilds; }
+    public int geometryCacheHits() { return this.geometryCacheHits; }
     public boolean gpuBufferActive() { return false; }
     public static boolean gpuPipelineSupported() { return false; }
     public boolean depthSamplingActive() { return false; }
@@ -369,7 +388,17 @@ public final class Highlights implements HighlightSink
             for (int i = 0; i < this.drawItemCount; i++)
             {
                 final DrawItem item = this.drawItems.get(i);
-                drawSpec(item.spec, item.ox, item.oy, item.oz, camera);
+
+                if (item.ox == 0.0D && item.oy == 0.0D && item.oz == 0.0D)
+                {
+                    final long signature = specSignature(item.spec, camera);
+                    final CachedQuads cached = this.cachedGeometry(item.spec, camera, signature);
+                    emitCachedGeometry(cached, item.spec.pulse(), matrix);
+                }
+                else
+                {
+                    drawSpec(item.spec, item.ox, item.oy, item.oz, camera);
+                }
             }
             this.currentBuilder = null;
             this.currentMatrix = null;
@@ -446,6 +475,129 @@ public final class Highlights implements HighlightSink
         }
     }
 
+    private static long mix(long hash, long value)
+    {
+        hash ^= value + 0x9E3779B97F4A7C15L + (hash << 6) + (hash >>> 2);
+        return hash;
+    }
+
+    private static long specSignature(HighlightSpec spec, Vec3 camera)
+    {
+        long s = 1469598103934665603L;
+        s = mix(s, spec.kind().ordinal());
+        s = mix(s, Double.doubleToLongBits(spec.x()));
+        s = mix(s, Double.doubleToLongBits(spec.y()));
+        s = mix(s, Double.doubleToLongBits(spec.z()));
+        s = mix(s, Float.floatToIntBits(spec.sizeX()));
+        s = mix(s, Float.floatToIntBits(spec.sizeY()));
+        s = mix(s, Float.floatToIntBits(spec.sizeZ()));
+        s = mix(s, spec.argb());
+        s = mix(s, Float.floatToIntBits(spec.lineWidth()));
+        s = mix(s, Float.floatToIntBits(spec.fill()));
+        s = mix(s, Float.floatToIntBits(spec.lineOpacity()));
+        s = mix(s, spec.face() == null ? 0L : (long) spec.face().ordinal() + 1L);
+        s = mix(s, spec.boxes().size());
+
+        for (int i = 0; i < spec.boxes().size(); i++)
+        {
+            final double[] box = spec.boxes().get(i);
+
+            for (int j = 0; j < box.length; j++)
+            {
+                s = mix(s, Double.doubleToLongBits(box[j]));
+            }
+
+            final double bx0 = box[0] - EPS;
+            final double by0 = box[1] - EPS;
+            final double bz0 = box[2] - EPS;
+            final double bx1 = box[0] + box[3] + EPS;
+            final double by1 = box[1] + box[4] + EPS;
+            final double bz1 = box[2] + box[5] + EPS;
+            s = mix(s, camera.x > bx0 && camera.x < bx1 ? 1L : 0L);
+            s = mix(s, camera.y > by0 && camera.y < by1 ? 2L : 0L);
+            s = mix(s, camera.z > bz0 && camera.z < bz1 ? 4L : 0L);
+        }
+
+        return s;
+    }
+
+    private CachedQuads cachedGeometry(HighlightSpec spec, Vec3 camera, long signature)
+    {
+        final CachedQuads hit = this.quadCache.get(signature);
+
+        if (hit != null)
+        {
+            this.geometryCacheHits++;
+            return hit;
+        }
+
+        captureBuf = new float[512];
+        captureLen = 0;
+        pulseOverride = 1.0F;
+
+        try
+        {
+            drawSpec(spec, 0.0D, 0.0D, 0.0D, camera);
+        }
+        finally
+        {
+            pulseOverride = -1.0F;
+        }
+
+        final float[] data = java.util.Arrays.copyOf(captureBuf, captureLen);
+        captureBuf = null;
+        final CachedQuads built = new CachedQuads(data, captureLen);
+
+        if (this.quadCache.size() > 1024)
+        {
+            this.quadCache.clear();
+        }
+
+        this.quadCache.put(signature, built);
+        this.geometryRebuilds++;
+        return built;
+    }
+
+    private static void appendCapturedQuad(double x0, double y0, double z0, double x1, double y1, double z1,
+            double x2, double y2, double z2, double x3, double y3, double z3, float r, float g, float b, float a)
+    {
+        if (captureBuf.length < captureLen + 28)
+        {
+            captureBuf = java.util.Arrays.copyOf(captureBuf, Math.max(captureBuf.length * 2, captureLen + 28));
+        }
+
+        final float[] d = captureBuf;
+        int o = captureLen;
+        d[o++] = (float) x0; d[o++] = (float) y0; d[o++] = (float) z0; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
+        d[o++] = (float) x1; d[o++] = (float) y1; d[o++] = (float) z1; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
+        d[o++] = (float) x2; d[o++] = (float) y2; d[o++] = (float) z2; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
+        d[o++] = (float) x3; d[o++] = (float) y3; d[o++] = (float) z3; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
+        captureLen = o;
+    }
+
+    private void emitCachedGeometry(CachedQuads cached, float pulsePhase, org.joml.Matrix4f matrix)
+    {
+        final BufferBuilder builder = this.currentBuilder;
+
+        if (builder == null || cached.length <= 0)
+        {
+            return;
+        }
+
+        final float pulse = 0.92F + 0.08F * pulsePhase;
+        final float[] d = cached.data;
+
+        for (int i = 0; i + 28 <= cached.length; i += 28)
+        {
+            for (int v = 0; v < 4; v++)
+            {
+                final int o = i + v * 7;
+                builder.addVertex(matrix, d[o], d[o + 1], d[o + 2])
+                        .setColor(d[o + 3], d[o + 4], d[o + 5], Math.min(1.0F, d[o + 6] * pulse));
+            }
+        }
+    }
+
     private static final HighlightGeometry.Emitter EMITTER = new HighlightGeometry.Emitter()
     {
         @Override
@@ -453,6 +605,12 @@ public final class Highlights implements HighlightSink
                 double x2, double y2, double z2, double x3, double y3, double z3,
                 float r, float g, float b, float a)
         {
+            if (Highlights.captureBuf != null)
+            {
+                Highlights.appendCapturedQuad(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, r, g, b, a);
+                return;
+            }
+
             final BufferBuilder builder = Highlights.INSTANCE.currentBuilder;
             final org.joml.Matrix4f matrix = Highlights.INSTANCE.currentMatrix;
             if (builder == null)
@@ -470,7 +628,7 @@ public final class Highlights implements HighlightSink
     {
         final int argb = spec.argb();
         final float baseAlpha = ((argb >>> 24) & 0xFF) / 255.0F;
-        final float pulse = 0.92F + 0.08F * spec.pulse();
+        final float pulse = pulseOverride >= 0.0F ? pulseOverride : 0.92F + 0.08F * spec.pulse();
         final float alpha = Math.min(1.0F, baseAlpha * pulse);
         final float lineAlpha = Math.min(1.0F, alpha * Math.max(0.0F, Math.min(1.0F, spec.lineOpacity())));
         final float red = ((argb >>> 16) & 0xFF) / 255.0F;

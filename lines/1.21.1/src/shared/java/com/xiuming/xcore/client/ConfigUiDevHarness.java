@@ -502,11 +502,7 @@ public final class ConfigUiDevHarness
 
         screen.handleClick(hx, hy, 0);
         screen.handleRelease(hx, hy, 0);
-        verify(screen.collapsed.contains("selftest") != before, "点击分组标题触发折叠");
-
-        screen.handleClick(hx, hy, 0);
-        screen.handleRelease(hx, hy, 0);
-        verify(screen.collapsed.contains("selftest") == before, "再次点击恢复折叠状态");
+        verify(screen.collapsed.contains("selftest") == before, "详情标题点击不折叠子项");
 
         final ConfigScreenBase.Row toggleRow = screen.findRow("selftest.toggle");
 
@@ -533,9 +529,166 @@ public final class ConfigUiDevHarness
         verify(uiStore.get("selftest.toggle").asBoolean(), "点击开关触发切换");
         uiStore.reset("selftest.toggle");
         uiStore.flush();
+        runTwoColumnTests();
 
         phase = 3;
         waitTicks = 2;
+    }
+
+    private static void runTwoColumnTests()
+    {
+        screen.focusGroupForTest("selftest");
+        verify("group:selftest".equals(screen.selectedComponentId), "二栏：选中分组 selftest");
+        verify(!screen.componentRows.isEmpty(), "二栏：主列表有组件行 count=" + screen.componentRows.size());
+        boolean onlySelftest = true;
+        for (final ConfigScreenBase.Row row : screen.rows)
+        {
+            if (!row.header && row.group != null && !row.group.id().equals("selftest"))
+            {
+                onlySelftest = false;
+            }
+        }
+        verify(onlySelftest, "二栏：详情面板只包含选中组件的子项");
+        final int detailRows = screen.rows.size();
+        final ConfigGroup general = screen.schema.findGroup("general");
+        verify(general != null, "二栏：存在 general 分组");
+        screen.selectComponent(general);
+        verify("group:general".equals(screen.selectedComponentId), "二栏：点击另一个组件切换详情");
+        boolean staleSelftest = false;
+        for (final ConfigScreenBase.Row row : screen.rows)
+        {
+            if (!row.header && row.group != null && row.group.id().equals("selftest"))
+            {
+                staleSelftest = true;
+            }
+        }
+        verify(!staleSelftest && detailRows > 0, "二栏：切换后详情行来自新组件");
+        screen.selectComponent(screen.schema.findGroup("selftest"));
+        verify(screen.rows.size() == detailRows, "二栏：切回后详情行数一致");
+
+        screen.search = "number";
+        screen.rebuild();
+        boolean searchHasSelftest = false;
+        boolean searchHasGeneral = false;
+        for (final ConfigScreenBase.ComponentRow row : screen.componentRows)
+        {
+            if (row.kind == ConfigScreenBase.ComponentRow.GROUP && row.group != null)
+            {
+                searchHasSelftest |= row.group.id().equals("selftest");
+                searchHasGeneral |= row.group.id().equals("general");
+            }
+        }
+        verify(searchHasSelftest && !searchHasGeneral, "二栏：搜索只保留命中子项的组件");
+        screen.search = "";
+        screen.rebuild();
+
+        screen.focusGroupForTest("selftest");
+        final com.xiuming.xcore.layout.LayoutStore ls = screen.layoutStore();
+        verify(ls != null, "布局：LayoutStore 可用");
+        final java.util.List<String> orderBefore = new java.util.ArrayList<String>();
+        for (final ConfigScreenBase.ComponentRow row : screen.componentRows)
+        {
+            if (row.kind == ConfigScreenBase.ComponentRow.GROUP && row.group != null)
+            {
+                orderBefore.add("group:" + row.group.id());
+            }
+        }
+        verify(orderBefore.size() >= 2, "布局：至少两个组件 order=" + orderBefore);
+        final String firstId = orderBefore.get(0);
+        ls.move(firstId, null);
+        boolean movedToEnd = false;
+        final java.util.List<String> resolvedOrder = new java.util.ArrayList<String>();
+        for (final com.xiuming.xcore.layout.ComponentSpec spec : ls.resolved().components(
+                com.xiuming.xcore.layout.LayoutRegion.LIST))
+        {
+            if (spec.id().startsWith("group:"))
+            {
+                resolvedOrder.add(spec.id());
+            }
+        }
+        movedToEnd = !resolvedOrder.isEmpty() && resolvedOrder.get(resolvedOrder.size() - 1).equals(firstId);
+        verify(movedToEnd, "布局：move 到末尾后顺序生效 " + resolvedOrder);
+        final java.nio.file.Path layoutFile = com.xiuming.xcore.client.ConfigUiState.uiFileForTest(screen.store)
+                .resolveSibling("layout").resolve(screen.schema.ownerId() + ".json");
+        verify(Files.isRegularFile(layoutFile), "布局：写入 layout/<owner>.json " + layoutFile);
+        final com.xiuming.xcore.layout.FileLayoutStore reloadedLayout = com.xiuming.xcore.layout.Layouts.of(layoutFile,
+                screen.schema);
+        final java.util.List<String> reloadedOrder = new java.util.ArrayList<String>();
+        for (final com.xiuming.xcore.layout.ComponentSpec spec : reloadedLayout.resolved().components(
+                com.xiuming.xcore.layout.LayoutRegion.LIST))
+        {
+            if (spec.id().startsWith("group:"))
+            {
+                reloadedOrder.add(spec.id());
+            }
+        }
+        verify(reloadedOrder.equals(resolvedOrder), "布局：重启重读后顺序保持 " + reloadedOrder);
+
+        ls.setVisible("group:selftest", false);
+        boolean hiddenListed = false;
+        boolean stillVisible = false;
+        for (final ConfigScreenBase.ComponentRow row : screen.componentRows)
+        {
+            if (row.kind == ConfigScreenBase.ComponentRow.HIDDEN_HEADER && row.hiddenCount >= 1)
+            {
+                hiddenListed = true;
+            }
+            if (row.kind == ConfigScreenBase.ComponentRow.GROUP && row.group != null
+                    && row.group.id().equals("selftest"))
+            {
+                stillVisible = true;
+            }
+        }
+        verify(hiddenListed && !stillVisible, "布局：隐藏后从主列表消失并可在已隐藏区计数");
+        ls.setVisible("group:selftest", true);
+        verify(screen.schema.findGroup("selftest").id().equals("selftest")
+                && screen.selectedComponentId != null, "布局：恢复显示后组件可选");
+        ls.setSpan("group:selftest", 2);
+        verify(ls.resolved().placementOf("group:selftest").span() == 2, "布局：span 写入解析结果");
+        ls.setPinned("group:selftest", true);
+        verify(ls.resolved().placementOf("group:selftest").pinned(), "布局：置顶写入解析结果");
+
+        uiStore.set("selftest.toggle", OptionValue.ofBoolean(true));
+        uiStore.flush();
+        final double scale = screen.uiScaleForTest();
+        final double rx = (screen.resetAllButtonX + screen.resetAllButtonW / 2.0) * scale;
+        final double ry = (screen.resetAllButtonY + 10.0) * scale;
+        screen.handleClickForTest(rx, ry, 0);
+        screen.handleRelease(rx, ry, 0);
+        try
+        {
+            Thread.sleep(600L);
+        }
+        catch (InterruptedException ignored)
+        {
+        }
+        screen.tick();
+        verify(uiStore.get("selftest.toggle").asBoolean(), "长按：不足 500ms 松手不触发重置");
+        screen.handleClickForTest(rx, ry, 0);
+        try
+        {
+            Thread.sleep(600L);
+        }
+        catch (InterruptedException ignored)
+        {
+        }
+        screen.tick();
+        verify(!uiStore.get("selftest.toggle").asBoolean(), "长按：按满 500ms 触发全部重置");
+        screen.handleRelease(rx, ry, 0);
+
+        ls.resetAll();
+        verify(ls.resolved().components(com.xiuming.xcore.layout.LayoutRegion.LIST).size() > 0
+                && !ls.isModified(), "布局：全部重置恢复默认");
+
+        if (screen.uiMode != com.xiuming.xcore.gui.UiMetrics.Mode.SPLIT)
+        {
+            screen.detailOpen = true;
+            screen.rebuild();
+            screen.handleKey(256, false);
+            verify(!screen.detailOpen && !screen.closingForTest(), "窄屏：Esc 先退出详情再关界面");
+        }
+        screen.detailOpen = true;
+        screen.rebuild();
     }
 
     private static void phaseClose(Minecraft minecraft)
@@ -548,6 +701,8 @@ public final class ConfigUiDevHarness
         }
 
         final float before = screen.fadeAlphaForTest();
+        screen.detailOpen = false;
+        screen.rebuild();
         screen.handleKey(256, false);
         verify(screen.closingForTest(), "ESC 进入关闭淡出");
         verify(UiSounds.countForTest("close") == 1, "关闭界面触发一次关闭音效");

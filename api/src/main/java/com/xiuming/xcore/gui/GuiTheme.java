@@ -10,6 +10,11 @@ public final class GuiTheme
     private final int textMuted;
     private final int accent;
     private final int danger;
+    private final int surface;
+    private final int surfaceRaised;
+    private final int divider;
+    private final int accentSoft;
+    private final int dangerMuted;
     private final int rowHeight;
     private final int padding;
     private final int radius;
@@ -25,6 +30,11 @@ public final class GuiTheme
         this.textMuted = b.textMuted;
         this.accent = b.accent;
         this.danger = b.danger;
+        this.surface = b.surface;
+        this.surfaceRaised = b.surfaceRaised;
+        this.divider = b.divider;
+        this.accentSoft = b.accentSoft;
+        this.dangerMuted = b.dangerMuted;
         this.rowHeight = b.rowHeight;
         this.padding = b.padding;
         this.radius = b.radius;
@@ -57,6 +67,11 @@ public final class GuiTheme
                 .textMuted(mix(a.textMuted, b.textMuted, t))
                 .accent(mix(a.accent, b.accent, t))
                 .danger(mix(a.danger, b.danger, t))
+                .surface(mix(a.surface, b.surface, t))
+                .surfaceRaised(mix(a.surfaceRaised, b.surfaceRaised, t))
+                .divider(mix(a.divider, b.divider, t))
+                .accentSoft(mix(a.accentSoft, b.accentSoft, t))
+                .dangerMuted(mix(a.dangerMuted, b.dangerMuted, t))
                 .rowHeight(b.rowHeight)
                 .radius(b.radius)
                 .scrollbarWidth(b.scrollbarWidth)
@@ -96,6 +111,11 @@ public final class GuiTheme
                 .textMuted(0xFFA1A1AA)
                 .accent(0xFF4F8CC9)
                 .danger(0xFFD9736F)
+                .surface(0xF0161617)
+                .surfaceRaised(0xFF1F1F21)
+                .divider(0x14FFFFFF)
+                .accentSoft(0x144F8CC9)
+                .dangerMuted(0xFFD9736F)
                 .rowHeight(13)
                 .radius(0)
                 .scrollbarWidth(3)
@@ -113,6 +133,11 @@ public final class GuiTheme
                 .textMuted(0xFF55555F)
                 .accent(0xFF2E5D89)
                 .danger(0xFFA84545)
+                .surface(0xFFFFFFFF)
+                .surfaceRaised(0xFFF3F4F6)
+                .divider(0x14000000)
+                .accentSoft(0x142E5D89)
+                .dangerMuted(0xFFA84545)
                 .rowHeight(13)
                 .radius(0)
                 .scrollbarWidth(3)
@@ -159,6 +184,31 @@ public final class GuiTheme
         return this.danger;
     }
 
+    public int surface()
+    {
+        return this.surface;
+    }
+
+    public int surfaceRaised()
+    {
+        return this.surfaceRaised;
+    }
+
+    public int divider()
+    {
+        return this.divider;
+    }
+
+    public int accentSoft()
+    {
+        return this.accentSoft;
+    }
+
+    public int dangerMuted()
+    {
+        return this.dangerMuted;
+    }
+
     public int rowHeight()
     {
         return this.rowHeight;
@@ -189,6 +239,11 @@ public final class GuiTheme
         private int textMuted = 0xFF9A9A9A;
         private int accent = 0xFF4F8CC9;
         private int danger = 0xFFFF5555;
+        private int surface = 0xF01C1C1C;
+        private int surfaceRaised = 0xF0262626;
+        private int divider = 0x143A3A3A;
+        private int accentSoft = 0x144F8CC9;
+        private int dangerMuted = 0xFFFF5555;
         private int rowHeight = 20;
         private int padding = 6;
         private int radius = 3;
@@ -239,6 +294,36 @@ public final class GuiTheme
         public Builder danger(int argb)
         {
             this.danger = argb;
+            return this;
+        }
+
+        public Builder surface(int argb)
+        {
+            this.surface = argb;
+            return this;
+        }
+
+        public Builder surfaceRaised(int argb)
+        {
+            this.surfaceRaised = argb;
+            return this;
+        }
+
+        public Builder divider(int argb)
+        {
+            this.divider = argb;
+            return this;
+        }
+
+        public Builder accentSoft(int argb)
+        {
+            this.accentSoft = argb;
+            return this;
+        }
+
+        public Builder dangerMuted(int argb)
+        {
+            this.dangerMuted = argb;
             return this;
         }
 

@@ -27,6 +27,9 @@ import com.xiuming.xcore.config.OptionSpec;
 import com.xiuming.xcore.config.OptionValue;
 import com.xiuming.xcore.config.StructuredListValue;
 import com.xiuming.xcore.gui.GuiTheme;
+import com.xiuming.xcore.gui.HoldToConfirm;
+import com.xiuming.xcore.gui.UiMetrics;
+import com.xiuming.xcore.layout.ComponentPlacement;
 import com.xiuming.xcore.layout.ComponentSpec;
 import com.xiuming.xcore.layout.LayoutRegion;
 import com.xiuming.xcore.layout.LayoutStore;
@@ -157,6 +160,42 @@ public abstract class ConfigScreenBase extends Screen
     int switcherScroll;
 
     String selectedGroup;
+
+    String selectedComponentId;
+
+    final Map<String, Float> detailScrollByComponent = new HashMap<String, Float>();
+
+    UiMetrics.Mode uiMode = UiMetrics.Mode.SPLIT;
+
+    boolean detailOpen;
+    boolean layoutEditing;
+    boolean hiddenComponentsExpanded;
+    float componentScroll;
+    float componentScrollTarget;
+    int componentContentHeight;
+    List<ComponentRow> componentRows = new ArrayList<ComponentRow>();
+    boolean componentScrollbarDrag;
+    float componentScrollbarGrab;
+    boolean componentContentDrag;
+    float componentContentDragFromY;
+    float componentContentDragFromScroll;
+    String componentDragId;
+    float componentDragStartY;
+    double componentDragStartX;
+    boolean componentDragActive;
+    int componentDropIndex = -1;
+    int componentDropY = -1;
+    String holdButtonId;
+    boolean holdTriggered;
+    final HoldToConfirm holdToConfirm = new HoldToConfirm();
+    Runnable layoutListener;
+    int backButtonX;
+    int backButtonY;
+    int backButtonW;
+    int backButtonH;
+    int resetAllButtonX;
+    int resetAllButtonY;
+    int resetAllButtonW;
     boolean uiStateLoaded;
 
     List<Row> pageOldRows = new ArrayList<Row>();
@@ -934,7 +973,20 @@ public abstract class ConfigScreenBase extends Screen
 
     int sidebarW()
     {
-        return this.compactModal ? 0 : Math.max(96, Math.min(150, this.panelW() / 5));
+        if (this.compactModal)
+        {
+            return 0;
+        }
+
+        switch (this.uiMode)
+        {
+            case DRAWER:
+                return UiMetrics.RAIL_W;
+            case FULLSCREEN:
+                return 0;
+            default:
+                return UiMetrics.SIDEBAR_W;
+        }
     }
 
     int controlX()
@@ -1286,12 +1338,35 @@ public abstract class ConfigScreenBase extends Screen
 
     int listLeft()
     {
-        return this.panelX() + this.sidebarW() + EDGE;
+        return this.detailPaneLeft();
     }
 
     int listRight()
     {
         return this.panelX() + this.panelW() - EDGE - SCROLLBAR_W - 2;
+    }
+
+    int detailPaneLeft()
+    {
+        final int base = this.panelX();
+
+        switch (this.uiMode)
+        {
+            case SPLIT:
+            {
+                final int contentW = Math.max(0, this.panelW() - this.sidebarW() - EDGE * 2);
+                final int listW = Math.min(UiMetrics.listWidth(contentW),
+                        Math.max(0, contentW - UiMetrics.MIN_DETAIL_W - UiMetrics.GAP));
+                return base + this.sidebarW() + EDGE + listW + UiMetrics.GAP;
+            }
+            case DRAWER:
+            {
+                final int contentW = Math.max(0, this.panelW() - this.sidebarW() - EDGE * 2);
+                return base + this.panelW() - 8 - Math.min(UiMetrics.drawerWidth(contentW), contentW);
+            }
+            default:
+                return base + EDGE;
+        }
     }
 
     int listTop()
@@ -1348,6 +1423,8 @@ public abstract class ConfigScreenBase extends Screen
 
         int clipTop;
         int clipBottom;
+
+        boolean detailHeader;
 
         Row(ConfigGroup group, OptionSpec spec, boolean header)
         {
@@ -1451,10 +1528,14 @@ public abstract class ConfigScreenBase extends Screen
             this.colorGradient = state.gradient;
             this.colorGradientSpeed = state.gradientSpeed;
             this.colorGradientTarget = state.gradientTarget == null ? "" : state.gradientTarget;
+            this.selectedComponentId = state.selected == null || state.selected.isEmpty() ? null : state.selected;
+            this.detailScrollByComponent.clear();
+            this.detailScrollByComponent.putAll(state.detailScroll);
             this.uiStateLoaded = true;
         }
 
         this.rebuild();
+        this.attachLayoutListener();
         this.initImeBox();
         com.xiuming.xcore.client.blur.ScreenBlur.invalidate();
     }
@@ -1946,6 +2027,1023 @@ public abstract class ConfigScreenBase extends Screen
         return true;
     }
 
+    static final class ComponentRow
+    {
+        static final int GROUP = 0;
+        static final int CATEGORY = 1;
+        static final int PINNED = 2;
+        static final int HIDDEN_HEADER = 3;
+        static final int HIDDEN_GROUP = 4;
+        final int kind;
+        final ConfigGroup group;
+        final String categoryId;
+        int hiddenCount;
+        int y;
+        int h;
+
+        private ComponentRow(int kind, ConfigGroup group, String categoryId)
+        {
+            this.kind = kind;
+            this.group = group;
+            this.categoryId = categoryId;
+        }
+
+        static ComponentRow group(ConfigGroup group, int kind)
+        {
+            return new ComponentRow(kind, group, null);
+        }
+
+        static ComponentRow header(int kind, String categoryId)
+        {
+            return new ComponentRow(kind, null, categoryId);
+        }
+    }
+
+    private void updateUiMode()
+    {
+        final int contentW = Math.max(0, this.panelW() - (this.compactModal ? 0 : UiMetrics.SIDEBAR_W));
+        this.uiMode = UiMetrics.modeFor(contentW, this.compactModal);
+    }
+
+    int componentPaneLeft()
+    {
+        return this.panelX() + this.sidebarW() + EDGE;
+    }
+
+    int componentPaneRight()
+    {
+        if (this.uiMode == UiMetrics.Mode.SPLIT)
+        {
+            return this.detailPaneLeft() - UiMetrics.GAP;
+        }
+
+        return this.panelX() + this.panelW() - EDGE;
+    }
+
+    int componentPaneTop()
+    {
+        return this.panelY() + HEADER_H + 4;
+    }
+
+    int componentPaneBottom()
+    {
+        return this.panelY() + this.panelH() - BOTTOM_H - 4;
+    }
+
+    private boolean inComponentPane(double mouseX, double mouseY)
+    {
+        if (this.uiMode != UiMetrics.Mode.SPLIT && this.detailOpen)
+        {
+            return false;
+        }
+
+        return mouseX >= this.componentPaneLeft() && mouseX <= this.componentPaneRight()
+                && mouseY >= this.componentPaneTop() && mouseY <= this.componentPaneBottom();
+    }
+
+    private int componentScrollbarX()
+    {
+        return this.componentPaneRight() - SCROLLBAR_W - 2;
+    }
+
+    private void layoutComponentRows()
+    {
+        int y = 4;
+
+        for (final ComponentRow row : this.componentRows)
+        {
+            row.y = y;
+            row.h = this.componentRowH(row);
+            y += row.h;
+        }
+
+        this.componentContentHeight = y + 8;
+        this.clampComponentScroll();
+    }
+
+    private int componentRowH(ComponentRow row)
+    {
+        switch (row.kind)
+        {
+            case ComponentRow.CATEGORY:
+                return this.h(UiMetrics.CATEGORY_HEADER_H);
+            case ComponentRow.PINNED:
+            case ComponentRow.HIDDEN_HEADER:
+                return this.h(24);
+            default:
+                return this.h(UiMetrics.COMPONENT_ROW_H);
+        }
+    }
+
+    private float maxComponentScroll()
+    {
+        return Math.max(0.0F, this.componentContentHeight
+                - (this.componentPaneBottom() - this.componentPaneTop()));
+    }
+
+    private void clampComponentScroll()
+    {
+        final float max = this.maxComponentScroll();
+        this.componentScrollTarget = Math.max(0.0F, Math.min(max, this.componentScrollTarget));
+        this.componentScroll = Math.max(0.0F, Math.min(max, this.componentScroll));
+    }
+
+    private void componentScrollbarTo(float mouseY)
+    {
+        final int top = this.componentPaneTop();
+        final int trackH = this.componentPaneBottom() - top;
+        final int thumbH = Math.max(18, trackH * trackH / Math.max(1, this.componentContentHeight));
+        final int travel = Math.max(1, trackH - thumbH);
+        final int maxScroll = Math.max(1, this.componentContentHeight - trackH);
+        final float at = Math.max(0.0F, Math.min(travel, mouseY - top - this.componentScrollbarGrab));
+        this.componentScrollTarget = Math.max(0.0F, Math.min(maxScroll, maxScroll * at / travel));
+        this.componentScroll = this.componentScrollTarget;
+    }
+
+    private void drawComponentList(GuiGraphics graphics, GuiDraw2D d, int mouseX, int mouseY)
+    {
+        final int left = this.componentPaneLeft();
+        final int right = this.componentPaneRight();
+        final int top = this.componentPaneTop();
+        final int bottom = this.componentPaneBottom();
+        this.clampComponentScroll();
+        this.pushClip(graphics, left, top, right, bottom);
+
+        if (this.componentRows.isEmpty())
+        {
+            this.drawText(graphics, this.tr("xcore.ui.empty_components"), left + 8, top + 12,
+                    this.theme.textMuted(), false);
+        }
+
+        for (final ComponentRow row : this.componentRows)
+        {
+            final int y = (int) (top + row.y - this.componentScroll);
+
+            if (y + row.h < top || y > bottom)
+            {
+                continue;
+            }
+
+            if (row.kind == ComponentRow.CATEGORY)
+            {
+                this.drawText(graphics, this.categoryLabel("#" + row.categoryId), left + 4, y + row.h / 2 - 4,
+                        this.theme.textMuted(), false);
+                continue;
+            }
+
+            if (row.kind == ComponentRow.PINNED)
+            {
+                this.drawText(graphics, this.tr("xcore.ui.pinned"), left + 4, y + row.h / 2 - 4,
+                        this.theme.textMuted(), false);
+                continue;
+            }
+
+            if (row.kind == ComponentRow.HIDDEN_HEADER)
+            {
+                final boolean hover = mouseX >= left && mouseX <= right && mouseY >= y && mouseY <= y + row.h;
+
+                if (hover)
+                {
+                    d.rect(left, y, right - left, row.h, tint(this.theme.surfaceRaised(), 0x88));
+                }
+
+                final int cy = y + row.h / 2;
+
+                if (this.hiddenComponentsExpanded)
+                {
+                    this.chevronDown(d, left + 7.0F, cy, this.theme.textMuted());
+                }
+                else
+                {
+                    this.chevronRight(d, left + 7.0F, cy, this.theme.textMuted());
+                }
+
+                this.drawText(graphics, this.tr("xcore.ui.hidden_components", row.hiddenCount), left + 16,
+                        cy - 4, this.theme.textMuted(), false);
+                continue;
+            }
+
+            this.drawComponentRow(graphics, d, row, y, left, right, mouseX, mouseY);
+        }
+
+        if (this.componentDragActive && this.componentDropY >= 0)
+        {
+            d.rect(left, this.componentDropY - 1.0F, right - left, 2.0F, this.theme.accent());
+        }
+
+        this.popClip(graphics);
+
+        if (this.componentContentHeight > bottom - top)
+        {
+            final int x = this.componentScrollbarX();
+            final int trackH = bottom - top;
+            final int thumbH = Math.max(18, trackH * trackH / this.componentContentHeight);
+            final int maxScroll = Math.max(1, this.componentContentHeight - trackH);
+            final int thumbY = top + (int) ((trackH - thumbH) * this.componentScroll / maxScroll);
+            d.roundedRect(x, top, SCROLLBAR_W, trackH, 2.0F, tint(this.theme.surfaceRaised(), 0x88));
+            d.roundedRect(x, thumbY, SCROLLBAR_W, thumbH, 2.0F, this.theme.textMuted());
+        }
+    }
+
+    private void drawComponentRow(GuiGraphics graphics, GuiDraw2D d, ComponentRow row, int y, int left, int right,
+            int mouseX, int mouseY)
+    {
+        final ConfigGroup group = row.group;
+        final int h = row.h;
+        final boolean hidden = row.kind == ComponentRow.HIDDEN_GROUP;
+        final String componentId = "group:" + group.id();
+        final boolean feature = group.feature();
+        final boolean enabled = !feature || this.store.get(group.enabledId()).asBoolean();
+        final boolean selected = componentId.equals(this.selectedComponentId) && !hidden;
+        final boolean dragging = this.componentDragActive && group.id().equals(this.componentDragId);
+        final boolean hover = !this.popupOpen() && mouseX >= left && mouseX <= right
+                && mouseY >= y && mouseY <= y + h;
+        final int cy = y + h / 2;
+
+        if (selected)
+        {
+            d.rect(left, y + 2.0F, right - left, h - 4.0F, this.theme.accentSoft());
+            d.rect(left, y + 2.0F, 2.0F, h - 4.0F, this.theme.accent());
+        }
+        else if (hover || dragging)
+        {
+            d.rect(left, y + 2.0F, right - left, h - 4.0F,
+                    tint(this.theme.surfaceRaised(), dragging ? 0xEE : 0x99));
+        }
+
+        int nameX = left + (this.layoutEditing ? 22 : 8);
+
+        if (this.layoutEditing && !hidden)
+        {
+            final int hx = left + 6;
+
+            for (int i = 0; i < 3; i++)
+            {
+                d.rect(hx, cy - 6 + i * 4.0F, 8.0F, 2.0F, this.theme.textMuted());
+            }
+        }
+
+        d.circle(nameX + 3.0F, y + h / 2 - 5.0F, 2.4F,
+                hidden || (feature && !enabled) ? this.theme.textMuted() : this.theme.accent());
+
+        final int controlsW = this.layoutEditing ? (hidden ? 0 : 66)
+                : (feature ? this.compFeatureControlsW(group) : 0);
+        final int nameMax = Math.max(24, right - 8 - controlsW - nameX - 10);
+        this.drawText(graphics, this.trimTo(this.groupLabelOf(group), nameMax), nameX + 10, y + h / 2 - 11,
+                hidden || (feature && !enabled) ? this.theme.textMuted() : this.theme.text(), false);
+
+        final String summary;
+
+        if (hidden)
+        {
+            summary = this.tr("xcore.ui.hidden_restore_hint");
+        }
+        else
+        {
+            summary = this.tr("xcore.ui.summary_modified", this.schema.optionsOf(group.id()).size(),
+                    this.countModified(group));
+        }
+
+        this.drawText(graphics, this.trimTo(summary, nameMax), nameX + 10, y + h / 2 + 1,
+                this.theme.textMuted(), false);
+
+        if (this.layoutEditing && !hidden)
+        {
+            final int spanX = right - 54;
+            final int pinX = right - 36;
+            final int hideX = right - 18;
+            final int span = this.componentSpan(group);
+            this.box(d, spanX, cy - 8.0F, 14.0F, 16.0F, 4.0F,
+                    span >= 2 ? this.theme.accentSoft() : this.theme.surfaceRaised(), this.theme.divider());
+            this.drawText(graphics, span >= 2 ? "2" : "1", spanX + 5, cy - 4, this.theme.text(), false);
+            final boolean pinned = this.componentPinned(group);
+            this.box(d, pinX, cy - 8.0F, 14.0F, 16.0F, 4.0F, pinned ? this.theme.accentSoft() : this.theme.surfaceRaised(),
+                    this.theme.divider());
+            this.drawText(graphics, "P", pinX + 5, cy - 4, pinned ? this.theme.accent() : this.theme.textMuted(), false);
+            this.box(d, hideX, cy - 8.0F, 14.0F, 16.0F, 4.0F, this.theme.surfaceRaised(), this.theme.divider());
+            this.drawText(graphics, "H", hideX + 5, cy - 4, this.theme.textMuted(), false);
+        }
+        else if (feature && !hidden && !this.layoutEditing)
+        {
+            final int toggleX = right - 34;
+            final float anim = this.toggleShown(group.enabledId(), enabled);
+            d.roundedRect(toggleX, cy - 7.0F, 28.0F, 14.0F, 7.0F,
+                    mixColor(this.theme.surfaceRaised(), enabled ? this.theme.accent() : this.theme.textMuted(), anim));
+            d.circle(toggleX + 7.0F + 14.0F * anim, cy, 4.4F, 0xFFFFFFFF);
+            final String bind = this.store.get(group.keybindId()).asString();
+
+            if (!bind.isEmpty())
+            {
+                final String bindText = this.trimTo(bind, 64);
+                final int bw = Math.min(70, this.textW(bindText) + 10);
+                this.box(d, toggleX - 6 - bw, cy - 8.0F, bw, 16.0F, 4.0F, this.theme.surfaceRaised(), this.theme.divider());
+                this.drawText(graphics, bindText, toggleX - 6 - bw + 5, cy - 4, this.theme.textMuted(), false);
+            }
+        }
+    }
+
+    private int compFeatureControlsW(ConfigGroup group)
+    {
+        final String bind = this.store.get(group.keybindId()).asString();
+        return 34 + (bind.isEmpty() ? 0 : Math.min(70, this.textW(bind) + 10) + 6);
+    }
+
+    private int countModified(ConfigGroup group)
+    {
+        int modified = 0;
+
+        for (final OptionSpec spec : this.schema.optionsOf(group.id()))
+        {
+            if (this.store.isModified(spec.id()))
+            {
+                modified++;
+            }
+        }
+
+        return modified;
+    }
+
+    private int modifiedCount()
+    {
+        int modified = 0;
+
+        for (final ConfigGroup group : this.schema.groups())
+        {
+            modified += this.countModified(group);
+        }
+
+        return modified;
+    }
+
+    int componentSpan(ConfigGroup group)
+    {
+        final LayoutStore ls = this.layoutStore();
+        final ComponentPlacement placement = ls == null ? null : ls.resolved().placementOf("group:" + group.id());
+        return placement == null ? 1 : placement.span();
+    }
+
+    int componentMaxSpan(ConfigGroup group)
+    {
+        final LayoutStore ls = this.layoutStore();
+        final ComponentSpec spec = ls == null ? null : ls.resolved().specOf("group:" + group.id());
+        return spec == null ? 2 : Math.max(1, spec.maxSpan());
+    }
+
+    boolean componentPinned(ConfigGroup group)
+    {
+        final LayoutStore ls = this.layoutStore();
+        final ComponentPlacement placement = ls == null ? null : ls.resolved().placementOf("group:" + group.id());
+        return placement != null && placement.pinned();
+    }
+
+    private void toggleComponentPin(ConfigGroup group)
+    {
+        final LayoutStore ls = this.layoutStore();
+
+        if (ls == null)
+        {
+            return;
+        }
+
+        final String id = "group:" + group.id();
+        final boolean pinned = this.componentPinned(group);
+
+        if (!pinned)
+        {
+            int count = 0;
+
+            for (final ComponentSpec spec : ls.resolved().pinned())
+            {
+                if (!spec.id().equals(id))
+                {
+                    count++;
+                }
+            }
+
+            if (count >= 3)
+            {
+                this.showNotice(this.tr("xcore.ui.pin_limit"));
+                return;
+            }
+        }
+
+        ls.setPinned(id, !pinned);
+    }
+
+    private List<ConfigGroup> visibleComponentOrder()
+    {
+        final List<ConfigGroup> out = new ArrayList<ConfigGroup>();
+
+        for (final ComponentRow row : this.componentRows)
+        {
+            if (row.kind == ComponentRow.GROUP && row.group != null)
+            {
+                out.add(row.group);
+            }
+        }
+
+        return out;
+    }
+
+    void selectComponent(ConfigGroup group)
+    {
+        if (group == null)
+        {
+            return;
+        }
+
+        final String id = "group:" + group.id();
+
+        if (!id.equals(this.selectedComponentId))
+        {
+            if (this.selectedComponentId != null)
+            {
+                this.detailScrollByComponent.put(this.selectedComponentId, Float.valueOf(this.scrollTarget));
+            }
+
+            this.selectedComponentId = id;
+            final Float saved = this.detailScrollByComponent.get(id);
+            this.scroll = saved == null ? 0.0F : saved.floatValue();
+            this.scrollTarget = this.scroll;
+            this.pageOldRows.clear();
+            this.pageT = 1.0F;
+            this.rebuild();
+        }
+
+        if (this.uiMode != UiMetrics.Mode.SPLIT)
+        {
+            this.detailOpen = true;
+        }
+
+        this.saveSelectionState();
+    }
+
+    private void selectAdjacentComponent(int direction)
+    {
+        final List<ConfigGroup> order = this.visibleComponentOrder();
+
+        if (order.isEmpty())
+        {
+            return;
+        }
+
+        final ConfigGroup current = this.selectedComponentGroup();
+        int index = current == null ? -1 : order.indexOf(current);
+        index = Math.max(0, Math.min(order.size() - 1, index + (index < 0 ? 0 : direction)));
+        this.selectComponent(order.get(index));
+    }
+
+    private void moveSelectedComponent(int direction)
+    {
+        final ConfigGroup current = this.selectedComponentGroup();
+        final LayoutStore ls = this.layoutStore();
+
+        if (current == null || ls == null)
+        {
+            return;
+        }
+
+        final List<ConfigGroup> order = this.visibleComponentOrder();
+        final int index = order.indexOf(current);
+        final int target = index + direction;
+
+        if (index < 0 || target < 0 || target >= order.size())
+        {
+            return;
+        }
+
+        final String beforeId = direction < 0 ? "group:" + order.get(target).id()
+                : (target + 1 < order.size() ? "group:" + order.get(target + 1).id() : null);
+        ls.move("group:" + current.id(), beforeId);
+    }
+
+    private void toggleSelectedPin()
+    {
+        final ConfigGroup current = this.selectedComponentGroup();
+
+        if (current != null)
+        {
+            this.toggleComponentPin(current);
+        }
+    }
+
+    private void hideSelectedComponent()
+    {
+        final ConfigGroup current = this.selectedComponentGroup();
+        final LayoutStore ls = this.layoutStore();
+
+        if (current == null || ls == null)
+        {
+            return;
+        }
+
+        ls.setVisible("group:" + current.id(), false);
+        this.selectedComponentId = null;
+    }
+
+    private void saveSelectionState()
+    {
+        if (this.store == null)
+        {
+            return;
+        }
+
+        if (this.selectedComponentId != null)
+        {
+            this.detailScrollByComponent.put(this.selectedComponentId, Float.valueOf(this.scrollTarget));
+        }
+
+        ConfigUiState.saveSelection(this.store, this.selectedComponentId == null ? "" : this.selectedComponentId,
+                this.detailScrollByComponent);
+    }
+
+    private void onComponentLayoutChanged()
+    {
+        if (this.closing)
+        {
+            return;
+        }
+
+        this.rebuild();
+    }
+
+    private void attachLayoutListener()
+    {
+        final LayoutStore ls = this.layoutStore();
+
+        if (ls != null && this.layoutListener == null)
+        {
+            this.layoutListener = this::onComponentLayoutChanged;
+            ls.addListener(this.layoutListener);
+        }
+    }
+
+    private void detachLayoutListener()
+    {
+        final LayoutStore ls = this.layoutStore();
+
+        if (ls != null && this.layoutListener != null)
+        {
+            ls.removeListener(this.layoutListener);
+        }
+
+        this.layoutListener = null;
+    }
+
+    private int componentDropIndexAt(double mouseY)
+    {
+        final int top = this.componentPaneTop();
+        int index = 0;
+        int lineY = -1;
+
+        for (final ComponentRow row : this.componentRows)
+        {
+            if (row.kind != ComponentRow.GROUP)
+            {
+                continue;
+            }
+
+            final int y = (int) (top + row.y - this.componentScroll);
+
+            if (mouseY >= y + row.h / 2.0D)
+            {
+                index++;
+                lineY = y + row.h;
+            }
+            else if (lineY < 0)
+            {
+                lineY = y;
+            }
+        }
+
+        this.componentDropY = Math.max(top, lineY);
+        return index;
+    }
+
+    private void finishComponentDrag()
+    {
+        final String moved = this.componentDragId;
+        final boolean active = this.componentDragActive;
+        final int drop = this.componentDropIndex;
+        this.componentDragId = null;
+        this.componentDragActive = false;
+        this.componentDropIndex = -1;
+        this.componentDropY = -1;
+        final LayoutStore ls = this.layoutStore();
+
+        if (!active || moved == null || ls == null)
+        {
+            return;
+        }
+
+        final List<ConfigGroup> order = this.visibleComponentOrder();
+        final List<String> rest = new ArrayList<String>();
+        int from = -1;
+
+        for (int i = 0; i < order.size(); i++)
+        {
+            if (order.get(i).id().equals(moved))
+            {
+                from = i;
+            }
+            else
+            {
+                rest.add(order.get(i).id());
+            }
+        }
+
+        if (from < 0)
+        {
+            return;
+        }
+
+        int insert = Math.max(0, Math.min(order.size(), drop));
+
+        if (from < insert)
+        {
+            insert--;
+        }
+
+        insert = Math.max(0, Math.min(rest.size(), insert));
+        final String beforeId = insert < rest.size() ? "group:" + rest.get(insert) : null;
+        final String movedId = "group:" + moved;
+
+        if (beforeId == null ? this.isLastComponent(movedId) : beforeId.equals(this.nextComponentId(movedId)))
+        {
+            return;
+        }
+
+        ls.move(movedId, beforeId);
+    }
+
+    private boolean isLastComponent(String componentId)
+    {
+        final List<ConfigGroup> order = this.visibleComponentOrder();
+        return !order.isEmpty() && ("group:" + order.get(order.size() - 1).id()).equals(componentId);
+    }
+
+    private String nextComponentId(String componentId)
+    {
+        final List<ConfigGroup> order = this.visibleComponentOrder();
+
+        for (int i = 0; i + 1 < order.size(); i++)
+        {
+            if (("group:" + order.get(i).id()).equals(componentId))
+            {
+                return "group:" + order.get(i + 1).id();
+            }
+        }
+
+        return null;
+    }
+
+    private boolean componentClick(double mouseX, double mouseY, int button)
+    {
+        if (!this.inComponentPane(mouseX, mouseY))
+        {
+            return false;
+        }
+
+        final int left = this.componentPaneLeft();
+        final int right = this.componentPaneRight();
+        final int top = this.componentPaneTop();
+
+        if (this.componentContentHeight > this.componentPaneBottom() - top)
+        {
+            final int sbX = this.componentScrollbarX();
+
+            if (mouseX >= sbX - 4 && mouseX <= sbX + SCROLLBAR_W + 4
+                    && mouseY >= top && mouseY <= this.componentPaneBottom())
+            {
+                final int trackH = this.componentPaneBottom() - top;
+                final int thumbH = Math.max(18, trackH * trackH / Math.max(1, this.componentContentHeight));
+                final int maxScroll = Math.max(1, this.componentContentHeight - trackH);
+                final int thumbY = top + (int) ((trackH - thumbH) * this.componentScroll / maxScroll);
+                final boolean onThumb = mouseY >= thumbY && mouseY <= thumbY + thumbH;
+                this.componentScrollbarGrab = onThumb ? (float) mouseY - thumbY : thumbH / 2.0F;
+                this.componentScrollbarDrag = true;
+
+                if (!onThumb)
+                {
+                    this.componentScrollbarTo((float) mouseY);
+                }
+
+                return true;
+            }
+        }
+
+        ComponentRow hit = null;
+        int hitY = 0;
+
+        for (final ComponentRow row : this.componentRows)
+        {
+            final int y = (int) (top + row.y - this.componentScroll);
+
+            if (mouseY >= y && mouseY <= y + row.h)
+            {
+                hit = row;
+                hitY = y;
+                break;
+            }
+        }
+
+        if (hit == null)
+        {
+            if (button == 0)
+            {
+                this.componentContentDrag = true;
+                this.componentContentDragFromY = (float) mouseY;
+                this.componentContentDragFromScroll = this.componentScroll;
+                this.componentScrollTarget = this.componentScroll;
+            }
+
+            return true;
+        }
+
+        if (hit.kind == ComponentRow.CATEGORY || hit.kind == ComponentRow.PINNED)
+        {
+            return true;
+        }
+
+        if (hit.kind == ComponentRow.HIDDEN_HEADER)
+        {
+            if (button == 0)
+            {
+                this.hiddenComponentsExpanded = !this.hiddenComponentsExpanded;
+                this.rebuild();
+            }
+
+            return true;
+        }
+
+        final ConfigGroup group = hit.group;
+
+        if (hit.kind == ComponentRow.HIDDEN_GROUP)
+        {
+            if (button == 0 && this.layoutStore() != null)
+            {
+                this.layoutStore().setVisible("group:" + group.id(), true);
+                this.selectComponent(group);
+            }
+
+            return true;
+        }
+
+        if (button != 0)
+        {
+            return true;
+        }
+
+        if (this.layoutEditing)
+        {
+            if (mouseX >= left && mouseX <= left + 20)
+            {
+                this.componentDragId = group.id();
+                this.componentDragStartY = (float) mouseY;
+                this.componentDragStartX = mouseX;
+                this.componentDragActive = false;
+                this.componentDropIndex = -1;
+                this.componentDropY = -1;
+                return true;
+            }
+
+            if (mouseX >= right - 58 && mouseX <= right - 38)
+            {
+                final LayoutStore ls = this.layoutStore();
+
+                if (ls != null)
+                {
+                    final int max = this.componentMaxSpan(group);
+                    final int span = this.componentSpan(group);
+                    ls.setSpan("group:" + group.id(), span >= max ? 1 : span + 1);
+                }
+
+                return true;
+            }
+
+            if (mouseX >= right - 40 && mouseX <= right - 22)
+            {
+                this.toggleComponentPin(group);
+                return true;
+            }
+
+            if (mouseX >= right - 22 && mouseX <= right - 4)
+            {
+                final LayoutStore ls = this.layoutStore();
+
+                if (ls != null)
+                {
+                    ls.setVisible("group:" + group.id(), false);
+
+                    if (("group:" + group.id()).equals(this.selectedComponentId))
+                    {
+                        this.selectedComponentId = null;
+                    }
+                }
+
+                return true;
+            }
+
+            this.selectComponent(group);
+            return true;
+        }
+
+        if (group.feature())
+        {
+            final int toggleX = right - 34;
+            final int cy = hitY + hit.h / 2;
+
+            if (mouseX >= toggleX && mouseX <= toggleX + 28 && mouseY >= cy - 10 && mouseY <= cy + 10)
+            {
+                this.setBooleanOption(group.enabledId(), !this.store.get(group.enabledId()).asBoolean(),
+                        this.groupLabelOf(group));
+                return true;
+            }
+        }
+
+        this.selectComponent(group);
+        return true;
+    }
+
+    private void drawContentArea(GuiGraphics graphics, GuiDraw2D d, int mouseX, int mouseY)
+    {
+        switch (this.uiMode)
+        {
+            case SPLIT:
+                this.drawComponentList(graphics, d, mouseX, mouseY);
+                this.content(graphics, d, mouseX, mouseY);
+                break;
+            case DRAWER:
+                this.drawComponentList(graphics, d, mouseX, mouseY);
+
+                if (this.detailOpen)
+                {
+                    this.drawDetailSurface(graphics, d);
+                    this.content(graphics, d, mouseX, mouseY);
+                }
+
+                break;
+            default:
+                if (this.detailOpen)
+                {
+                    this.content(graphics, d, mouseX, mouseY);
+                }
+                else
+                {
+                    this.drawComponentList(graphics, d, mouseX, mouseY);
+                }
+
+                break;
+        }
+    }
+
+    private void drawDetailSurface(GuiGraphics graphics, GuiDraw2D d)
+    {
+        final int x = this.detailPaneLeft() - 4;
+        final int y = HEADER_H;
+        final int w = this.panelW() - x - 4;
+        final int h = this.panelH() - HEADER_H - BOTTOM_H;
+        d.rect(x - 4.0F, y, 1.0F, h, this.theme.divider());
+        d.rect(x, y, w, h, tint(this.theme.surface(), 0xF2));
+    }
+
+    private boolean contentShowsDetail()
+    {
+        return this.uiMode == UiMetrics.Mode.SPLIT || this.detailOpen;
+    }
+
+    private void detailHeader(GuiGraphics graphics, GuiDraw2D d, Row row, int y, int left, int right,
+            int mouseX, int mouseY)
+    {
+        if (this.layoutEditing)
+        {
+            this.layoutInspector(graphics, d, row, y, left, right, mouseX, mouseY);
+            return;
+        }
+
+        if (row.group.feature())
+        {
+            this.featureHeader(graphics, d, row, y, left, right, mouseX, mouseY);
+            return;
+        }
+
+        final int hh = row.h;
+        final String title = this.groupLabelOf(row.group);
+        final int titleY = y + 8;
+        final String badge = this.tr("xcore.ui.badge_section");
+        final int bw = this.textW(badge) + 12;
+        this.drawText(graphics, this.trimTo(title, right - left - bw - 16), left + 2, titleY, this.theme.text(), false);
+        this.box(d, right - bw, titleY - 3.0F, bw, 16.0F, 4.0F, this.theme.surfaceRaised(), this.theme.divider());
+        this.drawText(graphics, badge, right - bw + 6, titleY + 1, this.theme.textMuted(), false);
+        this.drawText(graphics, this.trimTo(this.tr("xcore.ui.detail_footer_hint"), right - left - 8), left + 2,
+                titleY + 14, this.theme.textMuted(), false);
+        final int aw = this.actionW();
+        final int resetX = right - aw;
+        final int btnY = y + hh - ACTION_H - 4;
+        final boolean hover = mouseX >= resetX && mouseX <= resetX + aw && mouseY >= btnY && mouseY <= btnY + ACTION_H;
+        this.actionButton(graphics, d, resetX, btnY, this.tr("xcore.ui.reset_group"), true, hover);
+        this.drawHoldProgress(d, resetX, btnY, aw, ACTION_H, "group_reset:" + row.group.id());
+        d.rect(left, y + hh - 1.0F, right - left, 1.0F, this.theme.divider());
+    }
+
+    private void layoutInspector(GuiGraphics graphics, GuiDraw2D d, Row row, int y, int left, int right,
+            int mouseX, int mouseY)
+    {
+        final ConfigGroup group = row.group;
+        final List<ConfigGroup> order = this.visibleComponentOrder();
+        final int position = order.indexOf(group) + 1;
+        final int span = this.componentSpan(group);
+        final boolean pinned = this.componentPinned(group);
+        final String info = this.tr("xcore.ui.inspector_info", this.groupLabelOf(group), position,
+                this.tr(span >= 2 ? "xcore.ui.span_wide" : "xcore.ui.span_narrow"),
+                this.tr(pinned ? "xcore.ui.yes" : "xcore.ui.no"));
+        this.drawText(graphics, this.trimTo(info, right - left - 8), left + 2, y + 6, this.theme.text(), false);
+        final int aw = this.actionW();
+        final int resetX = left + 2;
+        final int resetAllX = resetX + aw + 8;
+        final int by = y + row.h - ACTION_H - 4;
+        final boolean h1 = mouseX >= resetX && mouseX <= resetX + aw && mouseY >= by && mouseY <= by + ACTION_H;
+        final boolean h2 = mouseX >= resetAllX && mouseX <= resetAllX + aw && mouseY >= by && mouseY <= by + ACTION_H;
+        this.actionButton(graphics, d, resetX, by, this.tr("xcore.ui.inspector_reset"), true, h1);
+        this.actionButton(graphics, d, resetAllX, by, this.tr("xcore.ui.reset_all"), true, h2);
+        this.drawHoldProgress(d, resetX, by, aw, ACTION_H, "layout_reset:group:" + group.id());
+        this.drawHoldProgress(d, resetAllX, by, aw, ACTION_H, "layout_reset_all");
+        d.rect(left, y + row.h - 1.0F, right - left, 1.0F, this.theme.divider());
+    }
+
+    private void beginHold(String key)
+    {
+        this.holdButtonId = key;
+        this.holdTriggered = false;
+        this.holdToConfirm.press(System.currentTimeMillis());
+    }
+
+    private float holdProgress(String key)
+    {
+        return key.equals(this.holdButtonId) ? this.holdToConfirm.progress(System.currentTimeMillis()) : 0.0F;
+    }
+
+    private void drawHoldProgress(GuiDraw2D d, float x, float y, float w, float h, String key)
+    {
+        final float p = this.holdProgress(key);
+
+        if (p > 0.0F)
+        {
+            d.rect(x, y + h - 2.0F, w * Math.max(0.0F, Math.min(1.0F, p)), 2.0F, this.theme.dangerMuted());
+        }
+    }
+
+    private void updateHold()
+    {
+        if (this.holdButtonId == null || this.holdTriggered)
+        {
+            return;
+        }
+
+        if (this.holdToConfirm.reached(System.currentTimeMillis()))
+        {
+            this.holdTriggered = true;
+            final String key = this.holdButtonId;
+            this.holdButtonId = null;
+            this.completeHold(key);
+        }
+    }
+
+    private void completeHold(String key)
+    {
+        if ("reset_all".equals(key))
+        {
+            this.resetAll();
+        }
+        else if (key.startsWith("group_reset:"))
+        {
+            final ConfigGroup group = this.schema.findGroup(key.substring(12));
+
+            if (group != null)
+            {
+                this.resetGroup(group);
+            }
+        }
+        else if ("layout_reset_all".equals(key))
+        {
+            final LayoutStore ls = this.layoutStore();
+
+            if (ls != null)
+            {
+                ls.resetAll();
+            }
+        }
+        else if (key.startsWith("layout_reset:"))
+        {
+            final LayoutStore ls = this.layoutStore();
+
+            if (ls != null)
+            {
+                ls.reset(key.substring(13));
+            }
+        }
+    }
+
     LayoutStore layoutStore()
     {
         if (!this.componentLayoutLoaded)
@@ -1997,6 +3095,8 @@ public abstract class ConfigScreenBase extends Screen
     {
         this.rows.clear();
         this.optionCount = 0;
+        this.componentRows.clear();
+        this.updateUiMode();
 
         if (this.schema == null)
         {
@@ -2004,68 +3104,283 @@ public abstract class ConfigScreenBase extends Screen
             return;
         }
 
-        if (this.selectedGroup != null)
+        if (this.selectedGroup != null && !this.selectedGroup.startsWith("#"))
         {
-            if (this.selectedGroup.startsWith("#"))
-            {
-                if (!this.categoryKeys().contains(this.selectedGroup))
-                {
-                    this.selectedGroup = null;
-                }
-            }
-            else
-            {
-                boolean stillVisible = false;
+            final ConfigGroup focus = this.schema.findGroup(this.selectedGroup);
 
-                for (final ConfigGroup group : this.schema.groups())
-                {
-                    if (group.id().equals(this.selectedGroup) && (this.showDebug || !group.debugOnly()))
-                    {
-                        stillVisible = true;
-                        break;
-                    }
-                }
-
-                if (!stillVisible)
-                {
-                    this.selectedGroup = null;
-                }
+            if (focus != null)
+            {
+                this.selectedComponentId = "group:" + focus.id();
             }
+
+            this.selectedGroup = null;
         }
 
-        if (this.selectedGroup == null)
+        if (this.selectedGroup != null && !this.categoryKeys().contains(this.selectedGroup))
         {
-            this.rebuildAllCategories();
+            this.selectedGroup = null;
         }
-        else
+
+        this.buildComponentRows();
+        ConfigGroup selected = this.selectedComponentGroup();
+
+        if (selected == null)
         {
-            for (final ConfigGroup group : this.orderedGroups())
+            final String first = this.firstVisibleComponent();
+
+            if (first != null)
             {
-                if (group.debugOnly() && !this.showDebug)
+                this.selectedComponentId = first;
+            }
+
+            selected = this.selectedComponentGroup();
+        }
+
+        if (selected != null)
+        {
+            final Row headerRow = new Row(selected, null, true);
+            headerRow.detailHeader = true;
+            this.rows.add(headerRow);
+
+            for (final OptionSpec spec : this.visibleOptions(selected.id()))
+            {
+                if (this.isFeatureControl(selected, spec.id()))
                 {
                     continue;
                 }
 
-                if (this.selectedGroup.startsWith("#"))
-                {
-
-                    if (!this.selectedGroup.substring(1).equals(group.categoryId()))
-                    {
-                        continue;
-                    }
-                }
-                else if (!this.selectedGroup.equals(group.id()))
-                {
-
-                    continue;
-                }
-
-                this.addGroupRows(group);
+                this.rows.add(new Row(selected, spec, false));
+                this.optionCount++;
             }
         }
 
         this.layout();
+        this.layoutComponentRows();
         this.fitCompactSize();
+    }
+
+    private void buildComponentRows()
+    {
+        final LayoutStore ls = this.layoutStore();
+        final List<ConfigGroup> ordered = new ArrayList<ConfigGroup>();
+
+        if (ls == null)
+        {
+            ordered.addAll(this.schema.groups());
+        }
+        else
+        {
+            for (final ComponentSpec spec : ls.resolved().components(LayoutRegion.LIST))
+            {
+                if (spec.id().startsWith("group:"))
+                {
+                    final ConfigGroup group = this.schema.findGroup(spec.id().substring(6));
+
+                    if (group != null && !ordered.contains(group))
+                    {
+                        ordered.add(group);
+                    }
+                }
+            }
+        }
+
+        final boolean searching = this.isSearching();
+        final List<ConfigGroup> visible = new ArrayList<ConfigGroup>();
+
+        for (final ConfigGroup group : ordered)
+        {
+            if (group.debugOnly() && !this.showDebug)
+            {
+                continue;
+            }
+
+            if (this.selectedGroup != null && this.selectedGroup.startsWith("#")
+                    && !this.selectedGroup.substring(1).equals(group.categoryId()))
+            {
+                continue;
+            }
+
+            if (searching && !this.componentMatchesSearch(group))
+            {
+                continue;
+            }
+
+            visible.add(group);
+        }
+
+        final Set<ConfigGroup> pinnedSet = new HashSet<ConfigGroup>();
+        final List<ConfigGroup> pinned = new ArrayList<ConfigGroup>();
+
+        if (ls != null && this.selectedGroup == null && !searching)
+        {
+            for (final ComponentSpec spec : ls.resolved().pinned())
+            {
+                if (spec.id().startsWith("group:"))
+                {
+                    final ConfigGroup group = this.schema.findGroup(spec.id().substring(6));
+
+                    if (group != null && visible.contains(group) && !pinnedSet.contains(group))
+                    {
+                        pinned.add(group);
+                        pinnedSet.add(group);
+                    }
+                }
+            }
+        }
+
+        if (!pinned.isEmpty())
+        {
+            this.componentRows.add(ComponentRow.header(ComponentRow.PINNED, null));
+
+            for (final ConfigGroup group : pinned)
+            {
+                this.componentRows.add(ComponentRow.group(group, ComponentRow.GROUP));
+            }
+        }
+
+        if (this.selectedGroup == null && !searching)
+        {
+            final Map<String, List<ConfigGroup>> buckets = new LinkedHashMap<String, List<ConfigGroup>>();
+            final List<ConfigGroup> uncategorized = new ArrayList<ConfigGroup>();
+
+            for (final ConfigGroup group : visible)
+            {
+                if (pinnedSet.contains(group))
+                {
+                    continue;
+                }
+
+                if (group.categoryId() == null)
+                {
+                    uncategorized.add(group);
+                }
+                else
+                {
+                    buckets.computeIfAbsent(group.categoryId(), k -> new ArrayList<ConfigGroup>()).add(group);
+                }
+            }
+
+            for (final Map.Entry<String, List<ConfigGroup>> entry : buckets.entrySet())
+            {
+                this.componentRows.add(ComponentRow.header(ComponentRow.CATEGORY, entry.getKey()));
+
+                for (final ConfigGroup group : entry.getValue())
+                {
+                    this.componentRows.add(ComponentRow.group(group, ComponentRow.GROUP));
+                }
+            }
+
+            for (final ConfigGroup group : uncategorized)
+            {
+                this.componentRows.add(ComponentRow.group(group, ComponentRow.GROUP));
+            }
+        }
+        else
+        {
+            for (final ConfigGroup group : visible)
+            {
+                if (!pinnedSet.contains(group))
+                {
+                    this.componentRows.add(ComponentRow.group(group, ComponentRow.GROUP));
+                }
+            }
+        }
+
+        final List<ConfigGroup> hidden = new ArrayList<ConfigGroup>();
+
+        if (ls != null)
+        {
+            for (final ComponentPlacement placement : ls.resolved().placements().values())
+            {
+                if (placement.region() != LayoutRegion.HIDDEN || !placement.id().startsWith("group:"))
+                {
+                    continue;
+                }
+
+                final ConfigGroup group = this.schema.findGroup(placement.id().substring(6));
+
+                if (group == null || (group.debugOnly() && !this.showDebug))
+                {
+                    continue;
+                }
+
+                if (this.selectedGroup != null && this.selectedGroup.startsWith("#")
+                        && !this.selectedGroup.substring(1).equals(group.categoryId()))
+                {
+                    continue;
+                }
+
+                hidden.add(group);
+            }
+        }
+
+        if (!hidden.isEmpty())
+        {
+            final ComponentRow header = ComponentRow.header(ComponentRow.HIDDEN_HEADER, null);
+            header.hiddenCount = hidden.size();
+            this.componentRows.add(header);
+
+            if (this.hiddenComponentsExpanded)
+            {
+                for (final ConfigGroup group : hidden)
+                {
+                    this.componentRows.add(ComponentRow.group(group, ComponentRow.HIDDEN_GROUP));
+                }
+            }
+        }
+    }
+
+    private boolean componentMatchesSearch(ConfigGroup group)
+    {
+        final String needle = this.search.toLowerCase().trim();
+
+        if (needle.isEmpty())
+        {
+            return true;
+        }
+
+        return SearchText.matchesAny(needle, group.id(), group.labelKey() == null ? "" : this.tr(group.labelKey()))
+                || !this.visibleOptions(group.id()).isEmpty();
+    }
+
+    private ConfigGroup selectedComponentGroup()
+    {
+        final String id = this.selectedComponentId;
+
+        if (id == null || !id.startsWith("group:"))
+        {
+            return null;
+        }
+
+        final ConfigGroup group = this.schema.findGroup(id.substring(6));
+
+        if (group == null || (group.debugOnly() && !this.showDebug))
+        {
+            return null;
+        }
+
+        for (final ComponentRow row : this.componentRows)
+        {
+            if (row.kind == ComponentRow.GROUP && row.group == group)
+            {
+                return group;
+            }
+        }
+
+        return null;
+    }
+
+    private String firstVisibleComponent()
+    {
+        for (final ComponentRow row : this.componentRows)
+        {
+            if (row.kind == ComponentRow.GROUP && row.group != null)
+            {
+                return "group:" + row.group.id();
+            }
+        }
+
+        return null;
     }
 
     private void rebuildAllCategories()
@@ -2201,6 +3516,7 @@ public abstract class ConfigScreenBase extends Screen
 
     void layout()
     {
+        this.updateUiMode();
         this.computeColumnWidths();
         int y = 2;
         String previousGroup = null;
@@ -2231,7 +3547,8 @@ public abstract class ConfigScreenBase extends Screen
                 continue;
             }
 
-            final boolean collapsible = !header.suppressHeader && this.isCollapsibleGroup(header.group.id());
+            final boolean collapsible = !header.suppressHeader && !header.detailHeader
+                    && this.isCollapsibleGroup(header.group.id());
 
             if (previousGroup != null && collapsible)
             {
@@ -2240,6 +3557,9 @@ public abstract class ConfigScreenBase extends Screen
 
             header.y = y;
             header.h = header.suppressHeader ? 0
+                    : header.detailHeader
+                            ? (this.layoutEditing ? this.h(64)
+                                    : (header.group.feature() ? this.h(FEATURE_H) : this.h(48)))
                     : (header.group.feature() ? this.h(FEATURE_H)
                     : (header.group.section() ? this.h(GROUP_H) : 0));
             header.fullH = header.h;
@@ -2424,9 +3744,12 @@ public abstract class ConfigScreenBase extends Screen
 
     void focusGroupForTest(String groupId)
     {
-        this.selectedGroup = groupId;
-        this.scroll = 0.0F;
-        this.scrollTarget = 0.0F;
+        this.selectedGroup = null;
+        this.selectedComponentId = groupId == null ? null : (groupId.startsWith("group:") ? groupId : "group:" + groupId);
+        this.detailOpen = true;
+        final Float saved = this.selectedComponentId == null ? null : this.detailScrollByComponent.get(this.selectedComponentId);
+        this.scroll = saved == null ? 0.0F : saved.floatValue();
+        this.scrollTarget = this.scroll;
         this.pageOldRows.clear();
         this.pageT = 1.0F;
         this.rebuild();
@@ -2812,6 +4135,18 @@ public abstract class ConfigScreenBase extends Screen
             this.scroll += step * Math.min(1.0F, dt * 22.0F);
         }
 
+        this.clampComponentScroll();
+        final float compStep = this.componentScrollTarget - this.componentScroll;
+
+        if (Math.abs(compStep) < 0.05F)
+        {
+            this.componentScroll = this.componentScrollTarget;
+        }
+        else
+        {
+            this.componentScroll += compStep * Math.min(1.0F, dt * 22.0F);
+        }
+
         this.clampSidebarScroll();
         final float sideStep = this.sidebarScrollTarget - this.sidebarScroll;
 
@@ -3054,6 +4389,7 @@ public abstract class ConfigScreenBase extends Screen
     public void tick()
     {
         super.tick();
+        this.updateHold();
 
         if (this.closing && this.fadeAlpha >= 0.999F && this.minecraft != null)
         {
@@ -3201,9 +4537,25 @@ public abstract class ConfigScreenBase extends Screen
         final String version = this.tr("xcore.ui.version", this.brandVersion);
         final int versionW = this.textW(version);
         final int titleMax = Math.max(24, sx - 32 - versionW);
-        final String title = this.trimTo(this.headerTitle(), titleMax);
-        this.drawText(graphics, title, 16, 12, this.theme.text(), false);
-        this.drawText(graphics, version, 16 + this.textW(title) + 8, 12, this.theme.textMuted(), false);
+        final boolean back = this.uiMode != UiMetrics.Mode.SPLIT && this.detailOpen;
+        final String title = back ? this.tr("xcore.ui.back_detail") : this.trimTo(this.headerTitle(), titleMax);
+        this.backButtonX = 14;
+        this.backButtonY = 6;
+        this.backButtonW = back ? Math.min(titleMax, this.textW(title) + 10) : 0;
+        this.backButtonH = 24;
+
+        if (back)
+        {
+            this.box(d, 10.0F, 6.0F, this.backButtonW + 8.0F, 24.0F, 4.0F, this.theme.surfaceRaised(),
+                    this.theme.divider());
+        }
+
+        this.drawText(graphics, title, back ? 18 : 16, 12, this.theme.text(), false);
+
+        if (!back)
+        {
+            this.drawText(graphics, version, 16 + this.textW(title) + 8, 12, this.theme.textMuted(), false);
+        }
 
         final int sy = 9;
         this.searchX = sx;
@@ -3558,13 +4910,12 @@ public abstract class ConfigScreenBase extends Screen
         final List<String> keys = this.categoryKeys();
         final int from = this.indexOfKey(keys, this.selectedGroup);
         final int to = this.indexOfKey(keys, key);
-        this.pageOldRows = this.snapshotRows();
-        this.pageOldScroll = this.scroll;
         this.pageDir = to >= 0 && from >= 0 && to < from ? -1 : 1;
         this.selectedGroup = key;
-        this.scroll = 0.0F;
-        this.scrollTarget = 0.0F;
-        this.pageT = 0.0F;
+        this.pageOldRows.clear();
+        this.pageT = 1.0F;
+        this.componentScroll = 0.0F;
+        this.componentScrollTarget = 0.0F;
         this.rebuild();
     }
 
@@ -3610,6 +4961,11 @@ public abstract class ConfigScreenBase extends Screen
 
     private void sidebar(GuiGraphics graphics, GuiDraw2D d, int mouseX, int mouseY)
     {
+        if (this.sidebarW() <= 0)
+        {
+            return;
+        }
+
         final int x = this.panelX() + 8;
         final int w = this.sidebarW() - 16;
         final int listTop = this.sidebarListTop();
@@ -3698,6 +5054,11 @@ public abstract class ConfigScreenBase extends Screen
 
     private boolean inSidebar(double mouseX, double mouseY)
     {
+        if (this.sidebarW() <= 0)
+        {
+            return false;
+        }
+
         final int x = this.panelX() + 8;
         final int w = this.sidebarW() - 16;
         return mouseX >= x && mouseX <= x + w
@@ -3801,6 +5162,17 @@ public abstract class ConfigScreenBase extends Screen
                     continue;
                 }
 
+                if (row.detailHeader)
+                {
+                    if (y + row.h < top || y > bottom)
+                    {
+                        continue;
+                    }
+
+                    this.detailHeader(graphics, d, row, y, left, right, mouseX, mouseY);
+                    continue;
+                }
+
                 if (!row.group.feature() && !row.group.section())
                 {
                     continue;
@@ -3875,7 +5247,7 @@ public abstract class ConfigScreenBase extends Screen
     private void bottomBar(GuiGraphics graphics, GuiDraw2D d, int mouseX, int mouseY)
     {
         final int y = this.panelH() - BOTTOM_H;
-        d.rect(0, y, this.panelW(), 1.0F, this.theme.border());
+        d.rect(0, y, this.panelW(), 1.0F, this.theme.divider());
 
         if (this.compactModal)
         {
@@ -3885,11 +5257,22 @@ public abstract class ConfigScreenBase extends Screen
             return;
         }
 
-        String text = this.hint.isEmpty() ? this.tr("xcore.ui.hint_bar") : this.hint;
-
-        final String right = this.tr("xcore.ui.bottom_right");
+        final String text = this.hint.isEmpty()
+                ? this.tr(this.layoutEditing ? "xcore.ui.layout_hint" : "xcore.ui.hint_two_col") : this.hint;
+        final String right = this.tr("xcore.ui.bottom_right_two_col", this.modifiedCount());
         final int rightW = this.textW(right);
-        final int leftMax = Math.max(20, this.panelW() - 16 - rightW - 16);
+        final String resetLabel = this.tr("xcore.ui.reset_all");
+        final int resetW = this.textW(resetLabel) + 14;
+        final int resetX = this.panelW() - 16 - rightW - 12 - resetW;
+        final int resetY = y + 4;
+        final boolean resetHover = mouseX >= resetX && mouseX <= resetX + resetW
+                && mouseY >= resetY && mouseY <= resetY + 20 && !this.popupOpen();
+        this.resetAllButtonX = resetX;
+        this.resetAllButtonY = resetY;
+        this.resetAllButtonW = resetW;
+        this.actionButton(graphics, d, resetX, resetY, resetLabel, this.modifiedCount() > 0, resetHover);
+        this.drawHoldProgress(d, resetX, resetY, resetW, 20.0F, "reset_all");
+        final int leftMax = Math.max(20, resetX - 12 - 16);
         this.drawText(graphics, this.trimTo(text, leftMax), 16, y + 9, this.theme.textMuted(), false);
         this.drawText(graphics, right, this.panelW() - 16 - rightW, y + 9,
                 this.theme.textMuted(), false);
@@ -4419,13 +5802,16 @@ public abstract class ConfigScreenBase extends Screen
         this.drawText(graphics, this.trimTo(label, nameMax - 12), nameX + 13, cy - 4,
                 enabled ? this.theme.text() : this.theme.textMuted(), false);
 
-        if (open)
+        if (!row.detailHeader)
         {
-            this.chevronDown(d, chevX + FEATURE_CHEV_W / 2.0F, cy, this.theme.textMuted());
-        }
-        else
-        {
-            this.chevronRight(d, chevX + FEATURE_CHEV_W / 2.0F, cy, this.theme.textMuted());
+            if (open)
+            {
+                this.chevronDown(d, chevX + FEATURE_CHEV_W / 2.0F, cy, this.theme.textMuted());
+            }
+            else
+            {
+                this.chevronRight(d, chevX + FEATURE_CHEV_W / 2.0F, cy, this.theme.textMuted());
+            }
         }
 
         final int trackY = cy - 7;
@@ -4458,6 +5844,7 @@ public abstract class ConfigScreenBase extends Screen
                 this.tr(showUndo ? "xcore.ui.undo" : "xcore.ui.reset"),
                 showUndo || this.hasGroupModified(group),
                 hoverRow && mouseX >= resetX && mouseX <= resetX + aw);
+        this.drawHoldProgress(d, resetX, cy - ACTION_H / 2.0F, aw, ACTION_H, "group_reset:" + group.id());
 
         if (this.keyboardFocused(row))
         {
@@ -5841,6 +7228,16 @@ public abstract class ConfigScreenBase extends Screen
             this.blurImeBox();
         }
 
+        if (!this.compactModal && this.backButtonW > 0 && mouseX >= this.backButtonX - 6
+                && mouseX <= this.backButtonX + this.backButtonW + 6
+                && mouseY >= this.backButtonY && mouseY <= this.backButtonY + this.backButtonH)
+        {
+            this.detailOpen = false;
+            this.rebuild();
+            UiSounds.click();
+            return true;
+        }
+
         if (this.debugButtonClick(mouseX, mouseY))
         {
             UiSounds.click();
@@ -5848,6 +7245,21 @@ public abstract class ConfigScreenBase extends Screen
         }
 
         if (this.sidebarClick(mouseX, mouseY))
+        {
+            UiSounds.click();
+            return true;
+        }
+
+        if (button == 0 && !this.compactModal && this.resetAllButtonW > 0
+                && mouseX >= this.resetAllButtonX && mouseX <= this.resetAllButtonX + this.resetAllButtonW
+                && mouseY >= this.resetAllButtonY && mouseY <= this.resetAllButtonY + 20)
+        {
+            this.beginHold("reset_all");
+            UiSounds.click();
+            return true;
+        }
+
+        if (this.componentClick(mouseX, mouseY, button))
         {
             UiSounds.click();
             return true;
@@ -6001,6 +7413,45 @@ public abstract class ConfigScreenBase extends Screen
 
     private boolean headerClick(Row row, int y, double mouseX, double mouseY, int button)
     {
+        if (row.detailHeader && button == 0)
+        {
+            if (this.layoutEditing)
+            {
+                final int aw = this.actionW();
+                final int resetX = this.listLeft() + 2;
+                final int resetAllX = resetX + aw + 8;
+                final int by = y + row.h - ACTION_H - 4;
+
+                if (mouseX >= resetX && mouseX <= resetX + aw && mouseY >= by && mouseY <= by + ACTION_H)
+                {
+                    this.beginHold("layout_reset:group:" + row.group.id());
+                    return true;
+                }
+
+                if (mouseX >= resetAllX && mouseX <= resetAllX + aw && mouseY >= by && mouseY <= by + ACTION_H)
+                {
+                    this.beginHold("layout_reset_all");
+                    return true;
+                }
+
+                return true;
+            }
+
+            if (!row.group.feature())
+            {
+                final int aw = this.actionW();
+                final int resetX = this.listRight() - aw;
+                final int by = y + row.h - ACTION_H - 4;
+
+                if (mouseX >= resetX && mouseX <= resetX + aw && mouseY >= by && mouseY <= by + ACTION_H)
+                {
+                    this.beginHold("group_reset:" + row.group.id());
+                }
+
+                return true;
+            }
+        }
+
         if (row.categoryHeader)
         {
             if (button != 0)
@@ -6053,7 +7504,7 @@ public abstract class ConfigScreenBase extends Screen
             }
             else
             {
-                this.resetGroup(group);
+                this.beginHold("group_reset:" + group.id());
             }
 
             return true;
@@ -6085,11 +7536,19 @@ public abstract class ConfigScreenBase extends Screen
 
         if (mouseX >= chevX && mouseX <= chevX + FEATURE_CHEV_W)
         {
-            this.toggleCollapsed(group.id());
+            if (!row.detailHeader)
+            {
+                this.toggleCollapsed(group.id());
+            }
+
             return true;
         }
 
-        this.toggleCollapsed(group.id());
+        if (!row.detailHeader)
+        {
+            this.toggleCollapsed(group.id());
+        }
+
         return true;
     }
 
@@ -7242,6 +8701,38 @@ public abstract class ConfigScreenBase extends Screen
             return true;
         }
 
+        if (this.componentDragId != null && button == 0)
+        {
+            if (!this.componentDragActive && (Math.abs(mouseY - this.componentDragStartY) > 3.0D
+                    || Math.abs(mouseX - this.componentDragStartX) > 3.0D))
+            {
+                this.componentDragActive = true;
+            }
+
+            if (this.componentDragActive)
+            {
+                this.componentDropIndex = this.componentDropIndexAt(mouseY);
+            }
+
+            return true;
+        }
+
+        if (this.componentScrollbarDrag)
+        {
+            this.componentScrollbarTo((float) mouseY);
+            return true;
+        }
+
+        if (this.componentContentDrag)
+        {
+            final float delta = this.componentContentDragFromY - (float) mouseY;
+            final float next = Math.max(0.0F, Math.min(this.maxComponentScroll(),
+                    this.componentContentDragFromScroll + delta));
+            this.componentScrollTarget = next;
+            this.componentScroll = next;
+            return true;
+        }
+
         if (this.compactModal && this.compactDragging)
         {
             final int maxX = Math.max(4, this.uiWidth() - this.panelW() - 4);
@@ -7377,6 +8868,36 @@ public abstract class ConfigScreenBase extends Screen
         if (this.textSelecting)
         {
             this.clearTextFieldDrag();
+            return true;
+        }
+
+        if (button == 0 && this.componentScrollbarDrag)
+        {
+            this.componentScrollbarDrag = false;
+            return true;
+        }
+
+        if (button == 0 && this.componentContentDrag)
+        {
+            this.componentContentDrag = false;
+            return true;
+        }
+
+        if (button == 0 && this.componentDragId != null)
+        {
+            this.finishComponentDrag();
+            return true;
+        }
+
+        if (button == 0 && this.holdButtonId != null)
+        {
+            final boolean done = this.holdToConfirm.release(System.currentTimeMillis());
+
+            if (!done)
+            {
+                this.holdButtonId = null;
+            }
+
             return true;
         }
 
@@ -8321,7 +9842,78 @@ public abstract class ConfigScreenBase extends Screen
                 return true;
             }
 
+            if (this.layoutEditing)
+            {
+                this.layoutEditing = false;
+                this.rebuild();
+                return true;
+            }
+
+            if (this.uiMode != UiMetrics.Mode.SPLIT && this.detailOpen)
+            {
+                this.detailOpen = false;
+                this.rebuild();
+                return true;
+            }
+
+            this.saveSelectionState();
             this.onClose();
+            return true;
+        }
+
+        if (keyCode == 76)
+        {
+
+            if (!this.isSearching())
+            {
+                this.layoutEditing = !this.layoutEditing;
+
+                if (this.layoutEditing && this.uiMode != UiMetrics.Mode.SPLIT)
+                {
+                    this.detailOpen = true;
+                }
+
+                this.rebuild();
+            }
+
+            return true;
+        }
+
+        if (this.layoutEditing && keyCode == 80)
+        {
+            this.toggleSelectedPin();
+            return true;
+        }
+
+        if (this.layoutEditing && keyCode == 72)
+        {
+            this.hideSelectedComponent();
+            return true;
+        }
+
+        if ((keyCode == 264 || keyCode == 265) && this.keyboardFocusKey == null)
+        {
+            if (this.layoutEditing && shiftDown)
+            {
+                this.moveSelectedComponent(keyCode == 265 ? -1 : 1);
+            }
+            else
+            {
+                this.selectAdjacentComponent(keyCode == 265 ? -1 : 1);
+            }
+
+            return true;
+        }
+
+        if ((keyCode == 257 || keyCode == 335) && this.keyboardFocusKey == null
+                && this.selectedComponentId != null)
+        {
+            if (this.uiMode != UiMetrics.Mode.SPLIT && !this.detailOpen)
+            {
+                this.detailOpen = true;
+                this.rebuild();
+            }
+
             return true;
         }
 
@@ -8479,6 +10071,13 @@ public abstract class ConfigScreenBase extends Screen
             return true;
         }
 
+        if (this.inComponentPane(mouseX, mouseY))
+        {
+            this.componentScrollTarget -= (float) (delta * 26.0D);
+            this.clampComponentScroll();
+            return true;
+        }
+
         if (mouseX >= this.listLeft() && mouseX <= this.listRight()
                 && mouseY >= this.listTop() && mouseY <= this.listBottom())
         {
@@ -8569,6 +10168,9 @@ public abstract class ConfigScreenBase extends Screen
         super.removed();
         this.endCapture();
         this.downKeyCodes.clear();
+        this.holdButtonId = null;
+        this.componentDragId = null;
+        this.detachLayoutListener();
         this.detachStore();
     }
 
@@ -8595,7 +10197,9 @@ public abstract class ConfigScreenBase extends Screen
         this.closing = false;
         this.store.flush();
         ConfigUiState.save(this.store, this.collapsed, this.showDebug, this.colorGradient, this.colorGradientSpeed,
-                this.colorGradientTarget);
+                this.colorGradientTarget, this.selectedComponentId == null ? "" : this.selectedComponentId,
+                this.detailScrollByComponent);
+        this.detachLayoutListener();
         this.detachStore();
 
         if (this.returnScreen == null)

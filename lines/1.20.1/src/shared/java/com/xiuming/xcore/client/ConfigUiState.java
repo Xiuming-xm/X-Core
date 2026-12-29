@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +31,10 @@ final class ConfigUiState
 
     private static final Map<ConfigStore, String> MEMORY_GRADIENT_TARGET = Collections.synchronizedMap(new WeakHashMap<ConfigStore, String>());
 
+    private static final Map<ConfigStore, String> MEMORY_SELECTED = Collections.synchronizedMap(new WeakHashMap<ConfigStore, String>());
+
+    private static final Map<ConfigStore, Map<String, Float>> MEMORY_DETAIL_SCROLL = Collections.synchronizedMap(new WeakHashMap<ConfigStore, Map<String, Float>>());
+
     private ConfigUiState()
     {
     }
@@ -42,6 +47,10 @@ final class ConfigUiState
         float gradientSpeed = 1.0F;
 
         String gradientTarget = "";
+
+        String selected = "";
+
+        final Map<String, Float> detailScroll = new LinkedHashMap<String, Float>();
     }
 
     static State load(ConfigStore store)
@@ -70,6 +79,13 @@ final class ConfigUiState
             out.gradientSpeed = speed == null ? 1.0F : saneSpeed(speed.floatValue());
             final String target = MEMORY_GRADIENT_TARGET.get(store);
             out.gradientTarget = target == null ? "" : target;
+            final String selected = MEMORY_SELECTED.get(store);
+            out.selected = selected == null ? "" : selected;
+            final Map<String, Float> scroll = MEMORY_DETAIL_SCROLL.get(store);
+            if (scroll != null)
+            {
+                out.detailScroll.putAll(scroll);
+            }
             return out;
         }
 
@@ -133,6 +149,29 @@ final class ConfigUiState
                     final String target = String.valueOf(rawTarget);
                     out.gradientTarget = target.length() <= 128 ? target : "";
                 }
+
+                final Object rawSelected = root.get("selected");
+
+                if (rawSelected != null)
+                {
+                    final String selected = String.valueOf(rawSelected);
+                    out.selected = selected.length() <= 128 ? selected : "";
+                }
+
+                final Object rawDetailScroll = root.get("detailScroll");
+
+                if (rawDetailScroll instanceof Map)
+                {
+                    for (final Map.Entry<?, ?> entry : ((Map<?, ?>) rawDetailScroll).entrySet())
+                    {
+                        final String id = String.valueOf(entry.getKey());
+
+                        if (id.length() <= 128 && entry.getValue() instanceof Number)
+                        {
+                            out.detailScroll.put(id, Float.valueOf(((Number) entry.getValue()).floatValue()));
+                        }
+                    }
+                }
             }
         }
         catch (Throwable error)
@@ -156,6 +195,13 @@ final class ConfigUiState
     static void save(ConfigStore store, Set<String> collapsed, boolean debug, boolean gradient, float gradientSpeed,
             String gradientTarget)
     {
+        final State state = load(store);
+        save(store, collapsed, debug, gradient, gradientSpeed, gradientTarget, state.selected, state.detailScroll);
+    }
+
+    static void save(ConfigStore store, Set<String> collapsed, boolean debug, boolean gradient, float gradientSpeed,
+            String gradientTarget, String selected, Map<String, Float> detailScroll)
+    {
         if (store == null)
         {
             return;
@@ -167,6 +213,19 @@ final class ConfigUiState
         final String target = gradientTarget == null
                 ? (gradientTarget(store) == null ? "" : gradientTarget(store))
                 : (gradientTarget.length() <= 128 ? gradientTarget : "");
+        final String selectedSafe = selected == null ? "" : (selected.length() <= 128 ? selected : "");
+        final Map<String, Float> scrollCopy = new LinkedHashMap<String, Float>();
+
+        if (detailScroll != null)
+        {
+            for (final Map.Entry<String, Float> entry : detailScroll.entrySet())
+            {
+                if (entry.getKey() != null && entry.getKey().length() <= 128 && entry.getValue() != null)
+                {
+                    scrollCopy.put(entry.getKey(), entry.getValue());
+                }
+            }
+        }
 
         if (!(store instanceof JsonConfigStore))
         {
@@ -175,6 +234,8 @@ final class ConfigUiState
             MEMORY_GRADIENT.put(store, Boolean.valueOf(gradient));
             MEMORY_GRADIENT_SPEED.put(store, Float.valueOf(speed));
             MEMORY_GRADIENT_TARGET.put(store, target);
+            MEMORY_SELECTED.put(store, selectedSafe);
+            MEMORY_DETAIL_SCROLL.put(store, scrollCopy);
             return;
         }
 
@@ -195,6 +256,10 @@ final class ConfigUiState
             root.put("gradient", Boolean.valueOf(gradient));
             root.put("gradientSpeed", Float.valueOf(speed));
             root.put("gradientTarget", target);
+            root.put("selected", selectedSafe);
+            final Map<String, Object> scrollOut = new LinkedHashMap<String, Object>();
+            scrollOut.putAll(scrollCopy);
+            root.put("detailScroll", scrollOut);
             Files.createDirectories(file.getParent());
             final Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
             Files.write(tmp, Json.write(root).getBytes(StandardCharsets.UTF_8));
@@ -204,6 +269,13 @@ final class ConfigUiState
         {
             LOG.warn("界面", "写状态", "写入界面状态 {} 失败 | 原因={}", file, error.getMessage());
         }
+    }
+
+    static void saveSelection(ConfigStore store, String selected, Map<String, Float> detailScroll)
+    {
+        final State state = load(store);
+        save(store, state.collapsed, state.debug, state.gradient, state.gradientSpeed, state.gradientTarget, selected,
+                detailScroll);
     }
 
     static void saveCollapsed(ConfigStore store, Set<String> collapsed)
