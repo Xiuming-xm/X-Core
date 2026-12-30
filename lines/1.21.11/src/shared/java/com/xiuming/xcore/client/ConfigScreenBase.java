@@ -4631,11 +4631,11 @@ public abstract class ConfigScreenBase extends Screen
             return this.textW(text);
         }
 
-        graphics.pose().pushPose();
-        graphics.pose().translate((double) x, (double) (y + 4.0F * s), 0.0D);
-        graphics.pose().scale(s, s, 1.0F);
+        graphics.pose().pushMatrix();
+        graphics.pose().translate((float) x, (float) (y + 4.0F));
+        graphics.pose().scale(s, s);
         graphics.drawString(this.font, text, 0, -4, color, false);
-        graphics.pose().popPose();
+        graphics.pose().popMatrix();
         return this.textWS(text, extra);
     }
 
