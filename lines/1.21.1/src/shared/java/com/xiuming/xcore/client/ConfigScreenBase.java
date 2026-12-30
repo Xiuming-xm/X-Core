@@ -49,8 +49,8 @@ import net.minecraft.world.item.ItemStack;
 public abstract class ConfigScreenBase extends Screen
 {
 
-    static final int HEADER_H = 38;
-    static final int BOTTOM_H = 26;
+    static final int HEADER_H = 44;
+    static final int BOTTOM_H = 30;
     static final int ROW_H = 26;
     static final int LIST_ROW_H = 30;
     static final int FEATURE_H = 30;
@@ -323,7 +323,7 @@ public abstract class ConfigScreenBase extends Screen
     private int compactFitW;
     private int compactFitH;
 
-    private String brandVersion = com.xiuming.xcore.XCore.API_VERSION;
+    private String brandVersion = com.xiuming.xcore.impl.Version.VERSION;
 
     protected ConfigScreenBase(Component title, ConfigStore store, GuiTheme theme)
     {
@@ -867,27 +867,42 @@ public abstract class ConfigScreenBase extends Screen
 
     int uiWidth()
     {
-        return (int) Math.round(this.width / this.uiScale());
+        return (int) Math.round(this.width / this.renderScale());
     }
 
     int uiHeight()
     {
-        return (int) Math.round(this.height / this.uiScale());
+        return (int) Math.round(this.height / this.renderScale());
+    }
+
+    float designScale()
+    {
+        final float baseW = this.width / Math.max(0.25F, this.uiScale());
+        final float baseH = this.height / Math.max(0.25F, this.uiScale());
+        final float fit = Math.min(baseW / 1080.0F, baseH / 675.0F);
+        return Math.max(0.55F, Math.min(1.35F, fit));
+    }
+
+    float renderScale()
+    {
+        return this.uiScale() * this.designScale();
     }
 
     float textScale()
     {
+        final float base = 1.35F;
+
         if (ConfigUiSettings.initialized())
         {
-            return Math.max(1.0F, Math.min(1.5F, ConfigUiSettings.textSize() / 100.0F));
+            return Math.max(1.0F, Math.min(2.0F, base * ConfigUiSettings.textSize() / 100.0F));
         }
 
         if (!this.hasOption("display.text_size"))
         {
-            return 1.0F;
+            return base;
         }
 
-        return Math.max(1.0F, Math.min(1.5F, this.store.get("display.text_size").asInt() / 100.0F));
+        return Math.max(1.0F, Math.min(2.0F, base * this.store.get("display.text_size").asInt() / 100.0F));
     }
 
     float density()
@@ -902,17 +917,17 @@ public abstract class ConfigScreenBase extends Screen
 
     int entryH()
     {
-        return this.h(ENTRY_H);
+        return 28;
     }
 
     int actionW()
     {
-        return Math.max(ACTION_W, Math.max(this.textW(this.tr("xcore.ui.undo")), this.textW(this.tr("xcore.ui.reset"))) + 12);
+        return 20;
     }
 
     int resetX()
     {
-        return this.controlX() + Math.max(60, this.controlColumnW) + 8;
+        return this.listRight() - 20;
     }
 
     int undoX()
@@ -932,7 +947,7 @@ public abstract class ConfigScreenBase extends Screen
 
     int numToggleW()
     {
-        return Math.max(NUM_TOGGLE_W, Math.max(this.textW(this.tr("xcore.ui.input")), this.textW(this.tr("xcore.ui.slider"))) + 10);
+        return 44;
     }
 
     int listModeW()
@@ -1095,7 +1110,7 @@ public abstract class ConfigScreenBase extends Screen
         {
             case BOOLEAN:
             {
-                return 30;
+                return 28;
             }
             case BOOLEAN_KEY:
             {
@@ -1110,8 +1125,7 @@ public abstract class ConfigScreenBase extends Screen
             case INT:
             case DOUBLE:
             {
-                final int reserve = Math.max(40, this.textW("0.000"));
-                return Math.max(120, 8 + reserve + 80 + 6 + this.numToggleW());
+                return 202;
             }
             case ENUM:
             {
@@ -1122,10 +1136,10 @@ public abstract class ConfigScreenBase extends Screen
                     textW = Math.max(textW, this.textW(this.tr(spec.enumLabel(i))));
                 }
 
-                return Math.max(100, textW + 30);
+                return Math.max(110, Math.min(170, textW + 34));
             }
             case COLOR:
-                return 110;
+                return 122;
             case STRING:
             {
                 final int textW = this.textW(this.store.get(spec.id()).asString());
@@ -1341,12 +1355,12 @@ public abstract class ConfigScreenBase extends Screen
 
     int listLeft()
     {
-        return this.detailPaneLeft();
+        return this.detailPaneLeft() + (this.uiMode == UiMetrics.Mode.FULLSCREEN ? 16 : 20);
     }
 
     int listRight()
     {
-        return this.panelX() + this.panelW() - EDGE - SCROLLBAR_W - 2;
+        return this.panelX() + this.panelW() - (this.uiMode == UiMetrics.Mode.FULLSCREEN ? 16 : 20);
     }
 
     int detailPaneLeft()
@@ -1356,30 +1370,22 @@ public abstract class ConfigScreenBase extends Screen
         switch (this.uiMode)
         {
             case SPLIT:
-            {
-                final int contentW = Math.max(0, this.panelW() - this.sidebarW() - EDGE * 2);
-                final int listW = Math.min(UiMetrics.listWidth(contentW),
-                        Math.max(0, contentW - UiMetrics.MIN_DETAIL_W - UiMetrics.GAP));
-                return base + this.sidebarW() + EDGE + listW + UiMetrics.GAP;
-            }
+                return base + this.sidebarW() + this.listPaneW();
             case DRAWER:
-            {
-                final int contentW = Math.max(0, this.panelW() - this.sidebarW() - EDGE * 2);
-                return base + this.panelW() - 8 - Math.min(UiMetrics.drawerWidth(contentW), contentW);
-            }
+                return base + this.panelW() - this.drawerW();
             default:
-                return base + EDGE;
+                return base;
         }
     }
 
     int listTop()
     {
-        return this.panelY() + HEADER_H + 6;
+        return this.panelY() + HEADER_H + 10;
     }
 
     int listBottom()
     {
-        return this.panelY() + this.panelH() - BOTTOM_H - 4;
+        return this.panelY() + this.panelH() - BOTTOM_H - 42;
     }
 
     int scrollbarX()
@@ -1458,10 +1464,10 @@ public abstract class ConfigScreenBase extends Screen
         if (spec.kind() == OptionKind.LIST || spec.kind() == OptionKind.STRING_LIST
                 || spec.kind() == OptionKind.STRUCTURED_LIST)
         {
-            return this.h(LIST_ROW_H);
+            return 44;
         }
 
-        return this.h(ROW_H);
+        return 40;
     }
 
     private int extraHeight(OptionSpec spec)
@@ -2070,27 +2076,22 @@ public abstract class ConfigScreenBase extends Screen
 
     int componentPaneLeft()
     {
-        return this.panelX() + this.sidebarW() + EDGE;
+        return this.listPaneLeft() + 8;
     }
 
     int componentPaneRight()
     {
-        if (this.uiMode == UiMetrics.Mode.SPLIT)
-        {
-            return this.detailPaneLeft() - UiMetrics.GAP;
-        }
-
-        return this.panelX() + this.panelW() - EDGE;
+        return this.listPaneRight() - 8;
     }
 
     int componentPaneTop()
     {
-        return this.panelY() + HEADER_H + 4;
+        return this.panelY() + HEADER_H;
     }
 
     int componentPaneBottom()
     {
-        return this.panelY() + this.panelH() - BOTTOM_H - 4;
+        return this.panelY() + this.panelH() - BOTTOM_H;
     }
 
     private boolean inComponentPane(double mouseX, double mouseY)
@@ -2106,12 +2107,12 @@ public abstract class ConfigScreenBase extends Screen
 
     private int componentScrollbarX()
     {
-        return this.componentPaneRight() - SCROLLBAR_W - 2;
+        return this.componentPaneRight() - 4;
     }
 
     private void layoutComponentRows()
     {
-        int y = 4;
+        int y = this.layoutEditing ? 74 : 38;
 
         for (final ComponentRow row : this.componentRows)
         {
@@ -2129,12 +2130,12 @@ public abstract class ConfigScreenBase extends Screen
         switch (row.kind)
         {
             case ComponentRow.CATEGORY:
-                return this.h(UiMetrics.CATEGORY_HEADER_H);
             case ComponentRow.PINNED:
+                return 26;
             case ComponentRow.HIDDEN_HEADER:
-                return this.h(24);
+                return 28;
             default:
-                return this.h(UiMetrics.COMPONENT_ROW_H);
+                return 50;
         }
     }
 
@@ -3521,7 +3522,7 @@ public abstract class ConfigScreenBase extends Screen
     {
         this.updateUiMode();
         this.computeColumnWidths();
-        int y = 2;
+        int y = 4;
         String previousGroup = null;
 
         for (int i = 0; i < this.rows.size(); i++)
@@ -3561,8 +3562,7 @@ public abstract class ConfigScreenBase extends Screen
             header.y = y;
             header.h = header.suppressHeader ? 0
                     : header.detailHeader
-                            ? (this.layoutEditing ? this.h(64)
-                                    : (header.group.feature() ? this.h(FEATURE_H) : this.h(48)))
+                            ? (this.layoutEditing ? 470 : (header.group.feature() ? 112 : 84))
                     : (header.group.feature() ? this.h(FEATURE_H)
                     : (header.group.section() ? this.h(GROUP_H) : 0));
             header.fullH = header.h;
@@ -3974,7 +3974,22 @@ public abstract class ConfigScreenBase extends Screen
 
     float uiScaleForTest()
     {
-        return this.uiScale();
+        return this.renderScale();
+    }
+
+    int[] layoutResetAllBoundsForTest()
+    {
+        if (this.rows.isEmpty() || this.schema == null)
+        {
+            return new int[] { 0, 0, 0, 0 };
+        }
+
+        final Row header = this.rows.get(0);
+        final int y = this.rowY(header);
+        final int w = this.listRight() - this.listLeft();
+        final int halfW = (w - 10) / 2;
+        final int btnY = y + 66 + 216 + 12;
+        return new int[] { this.listLeft() + halfW + 10, btnY, w - halfW - 10, 28 };
     }
 
     float lightMixForTest()
@@ -4433,7 +4448,7 @@ public abstract class ConfigScreenBase extends Screen
         RenderSystem.enableBlend();
         RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, contentAlpha);
 
-        final float scale = this.uiScale();
+        final float scale = this.renderScale();
         final int offsetX = this.compactOffsetX();
         final int offsetY = this.compactOffsetY();
         final int lmx = (int) Math.round(mouseX / scale) - offsetX;
@@ -4490,52 +4505,46 @@ public abstract class ConfigScreenBase extends Screen
 
     private void draw(GuiGraphics graphics, int mouseX, int mouseY, float contentAlpha)
     {
-        final GuiDraw2D d = new GuiDraw2D(graphics);
-
-        com.xiuming.xcore.client.blur.ScreenBlur.render(graphics, this.width, this.height, this.lightMix, contentAlpha);
-
         if (contentAlpha <= 0.001F)
         {
             return;
         }
 
+        final GuiDraw2D d = new GuiDraw2D(graphics);
         graphics.flush();
         RenderSystem.enableBlend();
         RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, contentAlpha);
+
+        final float scale = this.renderScale();
+        final int lmx = Math.round(mouseX / scale);
+        final int lmy = Math.round(mouseY / scale);
+        graphics.pose().pushPose();
+        graphics.pose().scale(scale, scale, 1.0F);
+
+        d.rect(0, 0, this.panelW(), this.panelH(), this.panelBg());
 
         if (this.particleOn())
         {
             final int lineColor = this.colorOption("particles.line_color", 0xFFAADDFF);
             final int particleColor = this.colorOption("particles.particle_color", 0xFFDFF6FF);
-            this.particles.render(graphics, this.width, this.height, mouseX, mouseY,
+            this.particles.render(graphics, this.panelW(), this.panelH(), lmx, lmy,
                     this.intOption("particles.density", 90), this.doubleOption("particles.speed", 14.0D),
                     this.intOption("particles.link_distance", 110), this.intOption("particles.mouse_radius", 130),
                     this.intOption("particles.line_opacity", 55), lineColor, particleColor,
                     this.boolOption("particles.mouse_influence", true), this.lightMix);
         }
 
-        final int surface = mixColor(0xFF0A0F13, 0xFFE9EBEB, this.lightMix);
-        final float panelT = Math.max(0.0F, Math.min(1.0F, this.lightMix));
-        final int aHead = Math.min(0xE0, Math.round(0x38 + (0xE0 - 0x38) * panelT) + BG_OPACITY * 2);
-        final int aSide = Math.min(0xDC, Math.round(0x28 + (0xDC - 0x28) * panelT) + BG_OPACITY * 2);
-        final int aBody = Math.min(0xD0, Math.round(0x14 + (0xD0 - 0x14) * panelT) + BG_OPACITY * 2);
-
-        final float scale = this.uiScale();
-        final int lmx = Math.round(mouseX / scale);
-        final int lmy = Math.round(mouseY / scale);
-        graphics.pose().pushPose();
-        graphics.pose().scale(scale, scale, 1.0F);
-
         SdfRectRenderer.beginBatch(graphics);
 
         try
         {
-            this.drawFrame(graphics, d, lmx, lmy, surface, aHead, aSide, aBody);
+            this.drawFrameV2(graphics, d, lmx, lmy, 0, 0, 0, 0);
         }
         finally
         {
             SdfRectRenderer.endBatch(graphics);
         }
+
         graphics.pose().popPose();
         graphics.flush();
         RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
@@ -4568,6 +4577,1729 @@ public abstract class ConfigScreenBase extends Screen
 
         this.tooltip(graphics, lmx, lmy);
         this.drawNotices(graphics, d);
+    }
+
+    private int searchW = 240;
+    private int layoutBtnX = -1;
+    private int layoutBtnY;
+    private int layoutBtnW;
+    private int layoutBtnH;
+    private int themeBtnX = -1;
+    private int themeBtnY;
+    private int themeBtnW;
+    private int themeBtnH;
+    private int closeBtnX = -1;
+    private int closeBtnY;
+    private int closeBtnW;
+    private int closeBtnH;
+    private int inspectorRestoreX = -1;
+    private int inspectorRestoreY;
+    private int inspectorRestoreW;
+    private int inspectorRestoreH;
+    private int inspectorResetAllX = -1;
+    private int inspectorResetAllY;
+    private int inspectorResetAllW;
+    private int inspectorResetAllH;
+    private int inspectorSpan1X = -1;
+    private int inspectorSpan1Y;
+    private int inspectorSpan1W;
+    private int inspectorSpan2X;
+    private int inspectorSpan2W;
+    private int inspectorSpanH;
+    private int inspectorPinX = -1;
+    private int inspectorPinY;
+    private int inspectorHideX = -1;
+    private int inspectorHideY;
+    private static final int INSPECTOR_SWITCH_W = 28;
+    private static final int INSPECTOR_SWITCH_H = 16;
+
+    private static int opaque(int argb)
+    {
+        return argb | 0xFF000000;
+    }
+
+    private int panelBg()
+    {
+        return opaque(this.theme.background());
+    }
+
+    private int paneBg()
+    {
+        return opaque(this.theme.panel());
+    }
+
+    private int raisedBg()
+    {
+        return opaque(this.theme.panelAlt());
+    }
+
+    private int accentLine()
+    {
+        return tint(this.theme.accent(), 0x99);
+    }
+
+    private int trackOff()
+    {
+        return mixColor(0xFF2C2C30, 0xFFD5D8DE, Math.max(0.0F, Math.min(1.0F, this.lightMix)));
+    }
+
+    private int knobColor()
+    {
+        return mixColor(0xFFF4F4F5, 0xFFFFFFFF, Math.max(0.0F, Math.min(1.0F, this.lightMix)));
+    }
+
+    private int numberLeft()
+    {
+        return this.controlRight() - 202;
+    }
+
+    private int textWS(String text, float extra)
+    {
+        return text == null || text.isEmpty() ? 0 : Math.round(this.textW(text) * extra);
+    }
+
+    private String trimToScaled(String text, int width, float extra)
+    {
+        if (text == null)
+        {
+            return "";
+        }
+
+        if (this.textWS(text, extra) <= width)
+        {
+            return text;
+        }
+
+        String cut = text;
+
+        while (cut.length() > 1 && this.textWS(cut + "…", extra) > width)
+        {
+            cut = cut.substring(0, cut.length() - 1);
+        }
+
+        return cut + "…";
+    }
+
+    private float drawTextScaled(GuiGraphics graphics, String text, float x, float y, int color, float extra)
+    {
+        if (text == null || text.isEmpty())
+        {
+            return 0.0F;
+        }
+
+        final float s = this.textScale() * extra;
+        SdfRectRenderer.flush(graphics);
+
+        if (s <= 1.0001F)
+        {
+            graphics.drawString(this.font, text, Math.round(x), Math.round(y), color, false);
+            return this.textW(text);
+        }
+
+        graphics.pose().pushPose();
+        graphics.pose().translate((double) x, (double) (y + 4.0F * s), 0.0D);
+        graphics.pose().scale(s, s, 1.0F);
+        graphics.drawString(this.font, text, 0, -4, color, false);
+        graphics.pose().popPose();
+        return this.textWS(text, extra);
+    }
+
+    private int drawWrappedV2(GuiGraphics graphics, String text, float x, float y, int maxW, int maxLines, int color)
+    {
+        if (text == null || text.isEmpty() || maxW <= 8)
+        {
+            return 0;
+        }
+
+        final StringBuilder line = new StringBuilder();
+        int lineNo = 0;
+        float cy = y;
+        final int lineH = 12;
+
+        for (int i = 0; i < text.length(); i++)
+        {
+            final char ch = text.charAt(i);
+
+            if (ch == '\n')
+            {
+                this.drawTextScaled(graphics, line.toString(), x, cy, color, 1.0F);
+                line.setLength(0);
+                lineNo++;
+                cy += lineH;
+
+                if (lineNo >= maxLines)
+                {
+                    return maxLines * lineH;
+                }
+
+                continue;
+            }
+
+            line.append(ch);
+
+            if (this.textWS(line.toString(), 1.0F) > maxW)
+            {
+                line.setLength(line.length() - 1);
+                String out = line.toString();
+
+                if (lineNo == maxLines - 1 && i < text.length() - 1)
+                {
+                    out = this.trimToScaled(out + text.substring(i), maxW, 1.0F);
+                    this.drawTextScaled(graphics, out, x, cy, color, 1.0F);
+                    return maxLines * lineH;
+                }
+
+                this.drawTextScaled(graphics, out, x, cy, color, 1.0F);
+                line.setLength(0);
+                line.append(ch);
+                lineNo++;
+                cy += lineH;
+
+                if (lineNo >= maxLines)
+                {
+                    return maxLines * lineH;
+                }
+            }
+        }
+
+        if (line.length() > 0)
+        {
+            this.drawTextScaled(graphics, line.toString(), x, cy, color, 1.0F);
+            cy += lineH;
+        }
+
+        return Math.round(cy - y);
+    }
+
+    private void drawSwitchV2(GuiDraw2D d, float x, float y, boolean on, float anim)
+    {
+        final float t = Math.max(0.0F, Math.min(1.0F, anim));
+        d.roundedRect(x, y, 28.0F, 16.0F, 8.0F, mixColor(this.trackOff(), this.theme.accent(), t));
+        d.circle(x + 8.0F + 12.0F * t, y + 8.0F, 5.0F, 0.0F, mixColor(0xFFD4D4D8, 0xFFFFFFFF, t));
+    }
+
+    private void drawChip(GuiGraphics graphics, GuiDraw2D d, float x, float y, float w, float h, String text,
+            boolean accent)
+    {
+        if (accent)
+        {
+            this.box(d, x, y, w, h, h / 2.0F, this.theme.accentSoft(), this.accentLine());
+            this.drawTextScaled(graphics, text, x + 7.0F, y + (h - 8.0F) / 2.0F, this.theme.accent(), 1.0F);
+        }
+        else
+        {
+            this.box(d, x, y, w, h, h / 2.0F, this.raisedBg(), this.theme.divider());
+            this.drawTextScaled(graphics, text, x + 7.0F, y + (h - 8.0F) / 2.0F, this.theme.textMuted(), 1.0F);
+        }
+    }
+
+    private void drawIcon(GuiDraw2D d, String name, float cx, float cy, int color)
+    {
+        switch (name)
+        {
+            case "logo":
+                d.line(cx - 4.2F, cy - 4.2F, cx + 4.2F, cy + 4.2F, 2.2F, color);
+                d.line(cx + 4.2F, cy - 4.2F, cx - 4.2F, cy + 4.2F, 2.2F, color);
+                break;
+            case "search":
+                d.circle(cx - 1.2F, cy - 1.2F, 4.6F, 1.4F, color);
+                d.line(cx + 2.2F, cy + 2.2F, cx + 5.6F, cy + 5.6F, 1.6F, color);
+                break;
+            case "layout":
+                d.roundedOutline(cx - 6.5F, cy - 5.5F, 13.0F, 11.0F, 2.0F, 1.2F, color);
+                d.line(cx - 6.5F, cy - 1.5F, cx + 6.5F, cy - 1.5F, 1.0F, color);
+                d.line(cx - 1.5F, cy - 1.5F, cx - 1.5F, cy + 5.5F, 1.0F, color);
+                break;
+            case "sun":
+                d.circle(cx, cy, 2.4F, 1.3F, color);
+
+                for (int i = 0; i < 8; i++)
+                {
+                    final double a = Math.PI * i / 4.0D;
+                    final float dx = (float) Math.cos(a);
+                    final float dy = (float) Math.sin(a);
+                    d.line(cx + dx * 4.2F, cy + dy * 4.2F, cx + dx * 6.0F, cy + dy * 6.0F, 1.3F, color);
+                }
+
+                break;
+            case "moon":
+                d.circle(cx, cy, 4.8F, 1.4F, color);
+                d.circle(cx + 2.4F, cy - 1.6F, 3.6F, 0.0F, this.paneBg());
+                break;
+            case "x":
+                d.line(cx - 4.0F, cy - 4.0F, cx + 4.0F, cy + 4.0F, 1.7F, color);
+                d.line(cx + 4.0F, cy - 4.0F, cx - 4.0F, cy + 4.0F, 1.7F, color);
+                break;
+            case "back":
+                d.line(cx + 2.6F, cy - 4.0F, cx - 1.6F, cy, 1.7F, color);
+                d.line(cx - 1.6F, cy, cx + 2.6F, cy + 4.0F, 1.7F, color);
+                break;
+            case "grip":
+                for (int i = -1; i <= 1; i++)
+                {
+                    d.circle(cx - 2.5F, cy + i * 4.0F, 1.25F, 0.0F, color);
+                    d.circle(cx + 2.5F, cy + i * 4.0F, 1.25F, 0.0F, color);
+                }
+
+                break;
+            case "spark":
+                d.line(cx, cy - 5.6F, cx, cy + 5.6F, 1.3F, color);
+                d.line(cx - 5.6F, cy, cx + 5.6F, cy, 1.3F, color);
+                d.line(cx - 3.4F, cy - 3.4F, cx + 3.4F, cy + 3.4F, 0.9F, color);
+                d.line(cx + 3.4F, cy - 3.4F, cx - 3.4F, cy + 3.4F, 0.9F, color);
+                break;
+            case "box":
+                d.roundedOutline(cx - 5.8F, cy - 5.8F, 11.6F, 11.6F, 1.8F, 1.2F, color);
+                d.line(cx - 5.8F, cy - 1.4F, cx + 5.8F, cy - 1.4F, 1.0F, color);
+                d.line(cx, cy - 1.4F, cx, cy + 5.8F, 1.0F, color);
+                break;
+            case "sliders":
+                d.line(cx - 5.8F, cy - 4.0F, cx + 5.8F, cy - 4.0F, 1.2F, color);
+                d.line(cx - 5.8F, cy, cx + 5.8F, cy, 1.2F, color);
+                d.line(cx - 5.8F, cy + 4.0F, cx + 5.8F, cy + 4.0F, 1.2F, color);
+                d.circle(cx - 2.0F, cy - 4.0F, 1.9F, 0.0F, color);
+                d.circle(cx + 2.6F, cy, 1.9F, 0.0F, color);
+                d.circle(cx - 1.0F, cy + 4.0F, 1.9F, 0.0F, color);
+                break;
+            case "hud":
+                d.roundedOutline(cx - 6.2F, cy - 5.6F, 12.4F, 9.0F, 1.8F, 1.2F, color);
+                d.line(cx - 3.0F, cy + 5.8F, cx + 3.0F, cy + 5.8F, 1.2F, color);
+                d.line(cx - 3.4F, cy - 2.4F, cx + 1.6F, cy - 2.4F, 1.8F, color);
+                break;
+            case "bug":
+                d.roundedOutline(cx - 3.6F, cy - 3.6F, 7.2F, 9.0F, 3.4F, 1.2F, color);
+                d.line(cx - 6.0F, cy - 0.6F, cx - 3.8F, cy - 0.6F, 1.1F, color);
+                d.line(cx + 3.8F, cy - 0.6F, cx + 6.0F, cy - 0.6F, 1.1F, color);
+                d.line(cx - 6.0F, cy + 3.4F, cx - 3.8F, cy + 3.4F, 1.1F, color);
+                d.line(cx + 3.8F, cy + 3.4F, cx + 6.0F, cy + 3.4F, 1.1F, color);
+                break;
+            case "flask":
+                d.line(cx - 2.6F, cy - 5.6F, cx + 2.6F, cy - 5.6F, 1.3F, color);
+                d.line(cx - 1.8F, cy - 5.6F, cx - 1.8F, cy - 1.6F, 1.2F, color);
+                d.line(cx + 1.8F, cy - 5.6F, cx + 1.8F, cy - 1.6F, 1.2F, color);
+                d.line(cx - 1.8F, cy - 1.6F, cx - 5.2F, cy + 5.0F, 1.2F, color);
+                d.line(cx + 1.8F, cy - 1.6F, cx + 5.2F, cy + 5.0F, 1.2F, color);
+                d.line(cx - 5.2F, cy + 5.0F, cx + 5.2F, cy + 5.0F, 1.2F, color);
+                d.line(cx - 3.6F, cy + 1.6F, cx + 3.6F, cy + 1.6F, 1.1F, color);
+                break;
+            case "route":
+                d.circle(cx - 3.6F, cy + 3.4F, 2.2F, 1.2F, color);
+                d.circle(cx + 3.6F, cy - 3.4F, 2.2F, 1.2F, color);
+                d.line(cx - 2.2F, cy + 2.0F, cx - 0.6F, cy - 0.6F, 1.2F, color);
+                d.line(cx - 0.6F, cy - 0.6F, cx + 2.0F, cy - 2.0F, 1.2F, color);
+                break;
+            case "list":
+                d.line(cx - 4.6F, cy - 4.0F, cx + 5.6F, cy - 4.0F, 1.2F, color);
+                d.line(cx - 4.6F, cy, cx + 5.6F, cy, 1.2F, color);
+                d.line(cx - 4.6F, cy + 4.0F, cx + 5.6F, cy + 4.0F, 1.2F, color);
+                d.circle(cx - 6.2F, cy - 4.0F, 1.0F, 0.0F, color);
+                d.circle(cx - 6.2F, cy, 1.0F, 0.0F, color);
+                d.circle(cx - 6.2F, cy + 4.0F, 1.0F, 0.0F, color);
+                break;
+            case "star":
+                d.triangle(cx, cy - 5.2F, cx + 4.6F, cy + 3.8F, cx - 4.6F, cy + 3.8F, color);
+                break;
+            case "starOff":
+                d.line(cx, cy - 5.0F, cx + 4.4F, cy + 3.6F, 1.2F, color);
+                d.line(cx + 4.4F, cy + 3.6F, cx - 4.4F, cy + 3.6F, 1.2F, color);
+                d.line(cx - 4.4F, cy + 3.6F, cx, cy - 5.0F, 1.2F, color);
+                break;
+            case "eyeOff":
+                d.line(cx - 5.6F, cy - 5.2F, cx + 5.6F, cy + 5.2F, 1.3F, color);
+                d.line(cx - 5.4F, cy, cx - 2.4F, cy - 2.6F, 1.2F, color);
+                d.line(cx - 2.4F, cy - 2.6F, cx, cy - 3.2F, 1.2F, color);
+                d.line(cx, cy - 3.2F, cx + 2.6F, cy - 2.6F, 1.2F, color);
+                d.line(cx + 2.6F, cy - 2.6F, cx + 5.4F, cy, 1.2F, color);
+                d.line(cx - 4.4F, cy + 2.4F, cx, cy + 3.4F, 1.2F, color);
+                d.line(cx, cy + 3.4F, cx + 4.4F, cy + 2.4F, 1.2F, color);
+                break;
+            case "reset":
+                d.circle(cx, cy, 4.0F, 1.3F, color);
+                d.line(cx - 4.6F, cy - 4.0F, cx - 4.6F, cy - 1.4F, 1.5F, color);
+                d.line(cx - 4.6F, cy - 1.4F, cx - 2.0F, cy - 1.6F, 1.5F, color);
+                break;
+            case "pin":
+                d.line(cx, cy - 5.0F, cx + 3.4F, cy - 1.2F, 1.2F, color);
+                d.line(cx + 3.4F, cy - 1.2F, cx - 3.4F, cy - 1.2F, 1.2F, color);
+                d.line(cx - 3.4F, cy - 1.2F, cx, cy - 5.0F, 1.2F, color);
+                d.line(cx, cy - 1.2F, cx, cy + 5.2F, 1.2F, color);
+                break;
+            default:
+                d.circle(cx, cy, 2.4F, 1.3F, color);
+                break;
+        }
+    }
+
+    private String componentIconKey(ConfigGroup group)
+    {
+        final String id = group.id();
+
+        if (id.contains("particle"))
+        {
+            return "spark";
+        }
+
+        if (id.contains("highlight"))
+        {
+            return "box";
+        }
+
+        if (id.contains("path"))
+        {
+            return "route";
+        }
+
+        if (id.contains("hud"))
+        {
+            return "hud";
+        }
+
+        if (id.contains("debug"))
+        {
+            return "bug";
+        }
+
+        if (id.contains("demo"))
+        {
+            return "flask";
+        }
+
+        return "sliders";
+    }
+
+    private String groupCommentText(ConfigGroup group)
+    {
+        final String key = group.commentKey();
+        return key == null || key.isEmpty() ? "" : this.tr(key);
+    }
+
+    private int categoryCount(String key)
+    {
+        int n = 0;
+
+        for (final ComponentRow row : this.componentRows)
+        {
+            if (row.kind == ComponentRow.GROUP && row.group != null)
+            {
+                if (key == null || key.equals("#" + row.group.categoryId()))
+                {
+                    n++;
+                }
+            }
+        }
+
+        return n;
+    }
+
+    private int listPaneW()
+    {
+        final int contentW = Math.max(0, this.panelW() - this.sidebarW());
+        return Math.max(280, Math.min(400, Math.round(contentW * 0.4336F)));
+    }
+
+    private int listPaneLeft()
+    {
+        return this.panelX() + this.sidebarW();
+    }
+
+    private int listPaneRight()
+    {
+        return this.uiMode == UiMetrics.Mode.SPLIT ? this.detailPaneLeft() : this.panelX() + this.panelW();
+    }
+
+    private int drawerW()
+    {
+        final int contentW = Math.max(0, this.panelW() - this.sidebarW());
+        return Math.max(340, Math.min(460, Math.round(contentW * 0.56F)));
+    }
+
+    private int layoutBtnWidth()
+    {
+        return 28 + 6 + this.textW(this.tr("xcore.ui.layout_btn"));
+    }
+
+    private int featureToggleX()
+    {
+        return this.listLeft() + this.textW(this.tr("xcore.ui.enable_label")) + 8;
+    }
+
+    private int featureKeybindX()
+    {
+        return this.featureToggleX() + 28 + 12 + this.textW(this.tr("xcore.ui.keybind_label")) + 8;
+    }
+
+    private int featureTriggerX(ConfigGroup group)
+    {
+        return this.featureKeybindX() + this.featureKeybindW() + 12 + this.textW(this.tr("xcore.ui.trigger_label")) + 8;
+    }
+
+    private void drawFrameV2(GuiGraphics graphics, GuiDraw2D d, int lmx, int lmy, int surface, int aHead, int aSide, int aBody)
+    {
+        final int W = this.panelW();
+        final int H = this.panelH();
+        final int headerH = HEADER_H;
+        final int footH = BOTTOM_H;
+        final int sideW = this.sidebarW();
+
+        d.rect(0, 0, W, H, this.panelBg());
+
+        if (sideW > 0)
+        {
+            d.rect(0, headerH, sideW, H - headerH - footH, this.paneBg());
+            d.rect(sideW - 1.0F, headerH, 1.0F, H - headerH - footH, this.theme.divider());
+        }
+
+        d.rect(0, 0, W, headerH, this.paneBg());
+        d.rect(0, headerH - 1.0F, W, 1.0F, this.theme.divider());
+        d.rect(0, H - footH, W, footH, this.paneBg());
+        d.rect(0, H - footH, W, 1.0F, this.theme.divider());
+
+        this.drawTopBarV2(graphics, d, lmx, lmy);
+        this.drawSidebarV2(graphics, d, lmx, lmy);
+        this.drawContentAreaV2(graphics, d, lmx, lmy);
+        this.drawFooterV2(graphics, d);
+        this.hint = "";
+        this.tooltip(graphics, lmx, lmy);
+        this.drawNotices(graphics, d);
+    }
+
+    private void drawTopBarV2(GuiGraphics graphics, GuiDraw2D d, int lmx, int lmy)
+    {
+        final int W = this.panelW();
+        final int cy = HEADER_H / 2;
+        final boolean back = this.uiMode != UiMetrics.Mode.SPLIT && this.detailOpen;
+        this.backButtonW = 0;
+
+        if (back)
+        {
+            final String t = this.tr("xcore.ui.back_detail");
+            final int bw = this.textW(t) + 34;
+            final int bx = 12;
+            final int by = cy - 13;
+            final boolean hov = lmx >= bx && lmx <= bx + bw && lmy >= by && lmy <= by + 26;
+            this.box(d, bx, by, bw, 26.0F, 6.0F, hov ? this.raisedBg() : this.paneBg(), this.theme.divider());
+            this.drawIcon(d, "back", bx + 13.0F, cy, this.theme.text());
+            this.drawTextScaled(graphics, t, bx + 22.0F, cy - 4.0F, this.theme.text(), 1.0F);
+            this.backButtonX = bx;
+            this.backButtonY = by;
+            this.backButtonW = bw;
+            this.backButtonH = 26;
+        }
+        else
+        {
+            d.roundedRect(14.0F, cy - 11.0F, 22.0F, 22.0F, 6.0F, this.raisedBg());
+            this.drawIcon(d, "logo", 25.0F, cy, this.theme.accent());
+            final float nw = this.drawTextScaled(graphics, "X-Core", 44.0F, cy - 8.0F, this.theme.text(), 1.25F);
+            final String ver = this.tr("xcore.ui.version", this.brandVersion);
+            final int vw = this.textW(ver) + 12;
+            final float vx = 44.0F + nw + 8.0F;
+            d.roundedRect(vx, cy - 7.0F, vw, 14.0F, 7.0F, this.raisedBg());
+            this.drawTextScaled(graphics, ver, vx + 6.0F, cy - 4.0F, this.theme.textMuted(), 1.0F);
+        }
+
+        final int btn = 28;
+        final int closeX = W - 14 - btn;
+        final int themeX = closeX - 4 - btn;
+        final int layoutW = this.layoutBtnWidth();
+        final int layoutX = themeX - 8 - layoutW;
+        this.layoutBtnX = layoutX;
+        this.layoutBtnY = cy - btn / 2;
+        this.layoutBtnW = layoutW;
+        this.layoutBtnH = btn;
+        this.themeBtnX = themeX;
+        this.themeBtnY = cy - btn / 2;
+        this.themeBtnW = btn;
+        this.themeBtnH = btn;
+        this.closeBtnX = closeX;
+        this.closeBtnY = cy - btn / 2;
+        this.closeBtnW = btn;
+        this.closeBtnH = btn;
+
+        final boolean lh = lmx >= layoutX && lmx <= layoutX + layoutW && lmy >= cy - btn / 2 && lmy <= cy + btn / 2;
+
+        if (this.layoutEditing)
+        {
+            this.box(d, layoutX, cy - btn / 2.0F, layoutW, btn, 6.0F, this.theme.accentSoft(), this.accentLine());
+        }
+        else if (lh)
+        {
+            d.roundedRect(layoutX, cy - btn / 2.0F, layoutW, btn, 6.0F, this.raisedBg());
+        }
+
+        this.drawIcon(d, "layout", layoutX + 14.0F, cy, this.layoutEditing ? this.theme.accent() : this.theme.textMuted());
+        this.drawTextScaled(graphics, this.tr("xcore.ui.layout_btn"), layoutX + 24.0F, cy - 4.0F,
+                this.layoutEditing ? this.theme.text() : this.theme.textMuted(), 1.0F);
+
+        final boolean th = lmx >= themeX && lmx <= themeX + btn && lmy >= cy - btn / 2 && lmy <= cy + btn / 2;
+
+        if (th)
+        {
+            d.roundedRect(themeX, cy - btn / 2.0F, btn, btn, 6.0F, this.raisedBg());
+        }
+
+        this.drawIcon(d, this.lightTheme ? "moon" : "sun", themeX + 14.0F, cy, th ? this.theme.text() : this.theme.textMuted());
+
+        final boolean ch = lmx >= closeX && lmx <= closeX + btn && lmy >= cy - btn / 2 && lmy <= cy + btn / 2;
+
+        if (ch)
+        {
+            d.roundedRect(closeX, cy - btn / 2.0F, btn, btn, 6.0F, this.raisedBg());
+        }
+
+        this.drawIcon(d, "x", closeX + 14.0F, cy, ch ? this.theme.text() : this.theme.textMuted());
+
+        final int swW = 168;
+        final int swX = layoutX - 10 - swW;
+        this.box(d, swX, cy - 14.0F, swW, 28.0F, 6.0F, this.raisedBg(),
+                this.switcherOpen ? this.accentLine() : this.theme.divider());
+        final String modName = this.switcherCurrentName(this.switcherItems());
+        this.drawTextScaled(graphics, this.trimToScaled(modName, swW - 30, 1.0F), swX + 10.0F, cy - 4.0F,
+                this.theme.text(), 1.0F);
+        this.drawIcon(d, "chevDown", swX + swW - 14.0F, cy, this.theme.textMuted());
+
+        final int maxSearch = Math.max(150, swX - 12 - 250);
+        final int sW = Math.min(240, maxSearch);
+        final int sX = swX - 10 - sW;
+        this.searchX = sX;
+        this.searchY = cy - 14;
+        this.searchW = sW;
+        this.box(d, sX, cy - 14.0F, sW, 28.0F, 6.0F, this.raisedBg(),
+                this.searchFocused ? this.accentLine() : this.theme.divider());
+        this.drawIcon(d, "search", sX + 15.0F, cy, this.theme.textMuted());
+        final int textX = sX + 26;
+        final int textMax = sW - 26 - 24;
+        this.recordTextField("search", this.search, textX, cy - 4, textMax, 32);
+        final String shown = this.search.isEmpty() ? this.tr("xcore.ui.search_placeholder") : this.search;
+        this.drawTextSelection(graphics, d, "search", this.search, textX, cy - 4, textMax);
+        this.drawTextScaled(graphics, this.trimToScaled(shown, textMax, 1.0F), textX, cy - 4.0F,
+                this.search.isEmpty() ? this.theme.textMuted() : this.theme.text(), 1.0F);
+
+        if (this.searchFocused && (System.currentTimeMillis() / 500L) % 2L == 0L)
+        {
+            final int cursor = Math.min(this.searchCursor, this.search.length());
+            final float cx = Math.min(textX + this.textW(this.search.substring(0, cursor)), sX + sW - 22);
+            final int caretH = Math.max(8, Math.round(10.0F * this.textScale()));
+            d.rect(cx, cy - caretH / 2.0F, 1.0F, caretH, this.theme.accent());
+        }
+
+        if (!this.searchFocused && this.search.isEmpty())
+        {
+            final String slash = "/";
+            final int kw = 14;
+            d.roundedRect(sX + sW - kw - 7.0F, cy - 7.0F, kw, 14.0F, 4.0F, this.paneBg());
+            this.drawTextScaled(graphics, slash, sX + sW - kw - 7.0F + (kw - this.textW(slash)) / 2.0F, cy - 4.0F,
+                    this.theme.textMuted(), 1.0F);
+        }
+    }
+
+    private boolean topBarButtonClick(double mouseX, double mouseY)
+    {
+        if (this.closeBtnX >= 0 && mouseX >= this.closeBtnX && mouseX <= this.closeBtnX + this.closeBtnW
+                && mouseY >= this.closeBtnY && mouseY <= this.closeBtnY + this.closeBtnH)
+        {
+            this.saveSelectionState();
+            this.onClose();
+            return true;
+        }
+
+        if (this.themeBtnX >= 0 && mouseX >= this.themeBtnX && mouseX <= this.themeBtnX + this.themeBtnW
+                && mouseY >= this.themeBtnY && mouseY <= this.themeBtnY + this.themeBtnH)
+        {
+            this.toggleTheme();
+            return true;
+        }
+
+        if (this.layoutBtnX >= 0 && mouseX >= this.layoutBtnX && mouseX <= this.layoutBtnX + this.layoutBtnW
+                && mouseY >= this.layoutBtnY && mouseY <= this.layoutBtnY + this.layoutBtnH)
+        {
+            if (!this.isSearching())
+            {
+                this.layoutEditing = !this.layoutEditing;
+
+                if (this.layoutEditing && this.uiMode != UiMetrics.Mode.SPLIT)
+                {
+                    this.detailOpen = true;
+                }
+
+                this.rebuild();
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    private void drawSidebarV2(GuiGraphics graphics, GuiDraw2D d, int mouseX, int mouseY)
+    {
+        final int sideW = this.sidebarW();
+
+        if (sideW <= 0)
+        {
+            return;
+        }
+
+        final boolean rail = sideW <= UiMetrics.RAIL_W + 2;
+        final int listTop = this.sidebarListTop();
+        final int listBottom = this.sidebarListBottom();
+        final List<String> keys = this.categoryKeys();
+        this.clampSidebarScroll();
+        final int scroll = Math.round(this.sidebarScroll);
+        final int selIdx = this.indexOfKey(keys, this.selectedGroup);
+
+        if (!rail)
+        {
+            this.drawTextScaled(graphics, this.tr("xcore.ui.category_label"), 16.0F, HEADER_H + 12.0F,
+                    this.theme.textMuted(), 0.85F);
+        }
+
+        this.pushClip(graphics, 8, listTop, sideW - 8, listBottom);
+        int y = listTop - scroll;
+
+        if (selIdx >= 0)
+        {
+            final int targetY = listTop + selIdx * 30 - scroll;
+
+            if (!rail)
+            {
+                this.sidebarPillTargetY = targetY;
+
+                if (this.sidebarPillY < 0.0F || Math.abs(this.sidebarScrollTarget - this.sidebarScroll) > 0.25F)
+                {
+                    this.sidebarPillY = targetY;
+                }
+
+                d.roundedRect(8.0F, this.sidebarPillY, sideW - 16.0F, 28.0F, 5.0F, this.theme.accentSoft());
+                d.roundedRect(8.0F, this.sidebarPillY + 6.0F, 2.0F, 16.0F, 1.0F, this.theme.accent());
+            }
+        }
+        else
+        {
+            this.sidebarPillTargetY = -1.0F;
+        }
+
+        for (int i = 0; i < keys.size(); i++)
+        {
+            final String key = keys.get(i);
+            final boolean selected = i == selIdx;
+            final boolean hover = mouseX >= 8 && mouseX <= sideW - 8 && mouseY >= y && mouseY <= y + 28 && !selected;
+            final String label = this.categoryLabel(key);
+
+            if (rail)
+            {
+                if (selected)
+                {
+                    d.roundedRect(10.0F, y, 36.0F, 28.0F, 6.0F, this.theme.accentSoft());
+                }
+                else if (hover)
+                {
+                    d.roundedRect(10.0F, y, 36.0F, 28.0F, 6.0F, tint(this.raisedBg(), 0x99));
+                }
+
+                this.drawIcon(d, key == null ? "list" : "sliders", 28.0F, y + 14.0F,
+                        selected ? this.theme.accent() : this.theme.textMuted());
+            }
+            else
+            {
+                if (hover)
+                {
+                    d.roundedRect(8.0F, y, sideW - 16.0F, 28.0F, 5.0F, tint(this.raisedBg(), 0x99));
+                }
+
+                this.drawTextScaled(graphics, label, 18.0F, y + 9.0F,
+                        selected ? this.theme.text() : this.theme.textMuted(), selected ? 1.1F : 1.0F);
+                final String cnt = String.valueOf(this.categoryCount(key));
+                this.drawTextScaled(graphics, cnt, sideW - 16.0F - this.textW(cnt), y + 10.0F,
+                        selected ? this.theme.accent() : this.theme.textMuted(), 1.0F);
+            }
+
+            y += 30;
+        }
+
+        this.popClip(graphics);
+        this.drawSidebarScrollbarV2(d, listTop, listBottom, keys.size());
+
+        if (!this.compactModal)
+        {
+            final int dy = this.panelH() - BOTTOM_H - 42;
+
+            if (!rail)
+            {
+                d.rect(14.0F, dy, sideW - 28.0F, 1.0F, this.theme.divider());
+                final String dl = this.showDebug ? this.tr("xcore.ui.debug_on") : this.tr("xcore.ui.debug_off");
+                this.drawTextScaled(graphics, dl, 16.0F, dy + 15.0F, this.theme.textMuted(), 1.0F);
+                final float tx = sideW - 16.0F - 28.0F;
+                final float ty = dy + 11.0F;
+                final boolean hov = mouseX >= tx - 4 && mouseX <= tx + 32 && mouseY >= ty - 4 && mouseY <= ty + 20;
+                this.drawSwitchV2(d, tx, ty, this.showDebug, this.showDebug ? 1.0F : 0.0F);
+                this.debugSwitchX = Math.round(tx - 4);
+                this.debugSwitchY = Math.round(ty - 4);
+                this.debugSwitchW = 36;
+                this.debugSwitchH = 24;
+            }
+            else
+            {
+                d.rect(14.0F, dy, sideW - 28.0F, 1.0F, this.theme.divider());
+                this.drawIcon(d, "bug", 28.0F, dy + 19.0F, this.showDebug ? this.theme.accent() : this.theme.textMuted());
+                this.debugSwitchX = 12;
+                this.debugSwitchY = dy + 6;
+                this.debugSwitchW = 32;
+                this.debugSwitchH = 24;
+            }
+        }
+        else
+        {
+            this.debugSwitchX = -1;
+        }
+    }
+
+    private int detailResetX = -1;
+    private int detailResetY;
+    private int detailResetW;
+    private int detailResetH = 26;
+
+    private int debugSwitchX = -1;
+    private int debugSwitchY;
+    private int debugSwitchW;
+    private int debugSwitchH;
+
+    private void drawSidebarScrollbarV2(GuiDraw2D d, int top, int bottom, int count)
+    {
+        final int view = bottom - top;
+        final int content = count * 30;
+
+        if (content <= view || view <= 0)
+        {
+            return;
+        }
+
+        final int x = this.sidebarW() - 7;
+        final int thumbH = Math.max(18, view * view / content);
+        final float max = Math.max(1.0F, content - view);
+        final int thumbY = top + (int) ((view - thumbH) * this.sidebarScroll / max);
+        d.roundedRect(x, top, 3.0F, view, 1.5F, tint(this.theme.textMuted(), 0x33));
+        d.roundedRect(x, thumbY, 3.0F, thumbH, 1.5F, this.theme.textMuted());
+    }
+
+    private void drawFooterV2(GuiGraphics graphics, GuiDraw2D d)
+    {
+        final int H = this.panelH();
+        final int y = H - BOTTOM_H;
+        final int cy = y + BOTTOM_H / 2;
+        final int keyBg = this.raisedBg();
+
+        if (this.compactModal)
+        {
+            final String hint = this.hint.isEmpty() ? this.tr("xcore.ui.modal_hint") : this.hint;
+            this.drawTextScaled(graphics, this.trimToScaled(hint, this.panelW() - 28, 1.0F), 14.0F, cy - 4.0F,
+                    this.theme.textMuted(), 1.0F);
+            return;
+        }
+
+        float x = 14.0F;
+        x = this.drawFooterKey(graphics, d, x, cy, "↑", this.tr("xcore.ui.key_select"));
+        x = this.drawFooterKey(graphics, d, x, cy, "↓", null);
+        x = this.drawFooterKey(graphics, d, x, cy, "Enter", this.tr("xcore.ui.key_detail"));
+        x = this.drawFooterKey(graphics, d, x, cy, "L", this.tr("xcore.ui.key_layout"));
+        x = this.drawFooterKey(graphics, d, x, cy, "T", this.tr("xcore.ui.key_theme"));
+        x = this.drawFooterKey(graphics, d, x, cy, "Esc", this.tr("xcore.ui.key_close"));
+
+        final String suffix = " " + this.tr("xcore.ui.auto_save");
+        final String countText = this.tr("xcore.ui.modified_count", this.modifiedCount());
+        final int cw = this.textW(countText);
+        final int sw = this.textW(suffix);
+        final float rx = this.panelW() - 14.0F - cw - sw;
+        this.drawTextScaled(graphics, countText, rx, cy - 4.0F, this.theme.accent(), 1.0F);
+        this.drawTextScaled(graphics, "·" + suffix, rx + cw + 4.0F, cy - 4.0F, this.theme.textMuted(), 1.0F);
+    }
+
+    private float drawFooterKey(GuiGraphics graphics, GuiDraw2D d, float x, int cy, String key, String label)
+    {
+        final int kw = Math.max(14, this.textW(key) + 8);
+        d.roundedRect(x, cy - 7.0F, kw, 14.0F, 4.0F, this.raisedBg());
+        this.drawTextScaled(graphics, key, x + (kw - this.textW(key)) / 2.0F, cy - 4.0F, this.theme.textMuted(), 1.0F);
+        x += kw + 4.0F;
+
+        if (label != null)
+        {
+            this.drawTextScaled(graphics, label, x, cy - 4.0F, this.theme.textMuted(), 1.0F);
+            x += this.textW(label) + 10.0F;
+        }
+        else
+        {
+            x += 4.0F;
+        }
+
+        return x;
+    }
+
+    private void drawContentAreaV2(GuiGraphics graphics, GuiDraw2D d, int mouseX, int mouseY)
+    {
+        switch (this.uiMode)
+        {
+            case SPLIT:
+                this.drawComponentListV2(graphics, d, mouseX, mouseY);
+                this.drawDetailPaneBg(d, false);
+                this.content(graphics, d, mouseX, mouseY);
+                this.drawDetailFooterV2(graphics, d, mouseX, mouseY);
+                break;
+            case DRAWER:
+                this.drawComponentListV2(graphics, d, mouseX, mouseY);
+
+                if (this.detailOpen)
+                {
+                    final int dx = this.detailPaneLeft();
+                    d.rect(this.listPaneLeft(), HEADER_H, Math.max(0, dx - this.listPaneLeft()),
+                            this.panelH() - HEADER_H - BOTTOM_H, 0x99000000);
+                    this.drawDetailPaneBg(d, true);
+                    this.content(graphics, d, mouseX, mouseY);
+                    this.drawDetailFooterV2(graphics, d, mouseX, mouseY);
+                }
+
+                break;
+            default:
+                if (this.detailOpen)
+                {
+                    this.drawDetailPaneBg(d, false);
+                    this.content(graphics, d, mouseX, mouseY);
+                    this.drawDetailFooterV2(graphics, d, mouseX, mouseY);
+                }
+                else
+                {
+                    this.drawComponentListV2(graphics, d, mouseX, mouseY);
+                }
+
+                break;
+        }
+    }
+
+    private void drawDetailFooterV2(GuiGraphics graphics, GuiDraw2D d, int mouseX, int mouseY)
+    {
+        this.detailResetX = -1;
+
+        if (this.layoutEditing)
+        {
+            return;
+        }
+
+        final ConfigGroup group = this.selectedComponentGroup();
+
+        if (group == null)
+        {
+            return;
+        }
+
+        final int H = this.panelH();
+        final int y = H - BOTTOM_H - 40;
+        final int left = this.listLeft();
+        final int right = this.listRight();
+        final int cy = y + 20;
+
+        d.rect(this.detailPaneLeft() + 1.0F, y, this.panelW() - this.detailPaneLeft() - 1.0F, 1.0F, this.theme.divider());
+        final int mods = this.countModified(group);
+        final String leftText = this.tr("xcore.ui.detail_modified", mods);
+        final float lw = this.drawTextScaled(graphics, leftText, left, cy - 4.0F,
+                mods > 0 ? this.theme.accent() : this.theme.textMuted(), 1.0F);
+        this.drawTextScaled(graphics, "· " + this.tr("xcore.ui.auto_save"), left + lw + 6.0F, cy - 4.0F,
+                this.theme.textMuted(), 1.0F);
+
+        final String label = this.tr("xcore.ui.reset_group");
+        final int rw = this.textW(label) + 24;
+        final int rx = right - rw;
+        final int ry = cy - 13;
+        final boolean hover = mouseX >= rx && mouseX <= rx + rw && mouseY >= ry && mouseY <= ry + 26;
+        this.detailResetX = rx;
+        this.detailResetY = ry;
+        this.detailResetW = rw;
+        this.detailResetH = 26;
+        this.box(d, rx, ry, rw, 26.0F, 5.0F, hover ? raisedBg() : this.raisedBg(), this.theme.divider());
+        this.drawTextScaled(graphics, label, rx + 12.0F, cy - 4.0F, hover ? this.theme.text() : this.theme.textMuted(), 1.0F);
+        this.drawHoldProgress(d, rx, ry, rw, 26.0F, "group_reset:" + group.id());
+    }
+
+    private void drawDetailPaneBg(GuiDraw2D d, boolean drawer)
+    {
+        final int x = this.detailPaneLeft();
+        final int w = this.panelW() - x;
+        final int h = this.panelH() - HEADER_H - BOTTOM_H;
+        d.rect(x, HEADER_H, w, h, this.paneBg());
+        d.rect(x, HEADER_H, 1.0F, h, drawer ? this.theme.border() : this.theme.divider());
+
+        if (drawer)
+        {
+            d.rect(x - 6.0F, HEADER_H, 6.0F, h, 0x33000000);
+        }
+    }
+
+    private void drawComponentListV2(GuiGraphics graphics, GuiDraw2D d, int mouseX, int mouseY)
+    {
+        final int paneL = this.listPaneLeft();
+        final int paneR = this.listPaneRight();
+        final int left = this.componentPaneLeft();
+        final int right = this.componentPaneRight();
+        final int top = this.componentPaneTop();
+        final int bottom = this.componentPaneBottom();
+        final int total = this.visibleComponentOrder().size();
+
+        this.drawTextScaled(graphics, this.tr("xcore.ui.list_header", total), paneL + 16.0F, top + 12.0F,
+                this.theme.textMuted(), 1.0F);
+        final String sort = this.layoutEditing ? this.tr("xcore.ui.layout_editing") : this.tr("xcore.ui.default_order");
+        this.drawTextScaled(graphics, sort, paneR - 16.0F - this.textW(sort), top + 12.0F,
+                this.layoutEditing ? this.theme.accent() : this.theme.textMuted(), 1.0F);
+
+        this.clampComponentScroll();
+        this.pushClip(graphics, paneL, top, paneR, bottom);
+
+        if (this.componentRows.isEmpty())
+        {
+            this.drawTextScaled(graphics, this.tr("xcore.ui.empty_components"), left + 4.0F, top + 48.0F,
+                    this.theme.textMuted(), 1.0F);
+        }
+
+        if (this.layoutEditing)
+        {
+            final int by = top + 36;
+            d.roundedRect(left, by, right - left, 30.0F, 6.0F, this.theme.accentSoft());
+            d.roundedRect(left, by, 2.0F, 30.0F, 1.0F, this.theme.accent());
+            this.drawTextScaled(graphics, this.tr("xcore.ui.layout_banner"), left + 12.0F, by + 11.0F,
+                    this.theme.accent(), 1.0F);
+        }
+
+        for (final ComponentRow row : this.componentRows)
+        {
+            final int y = (int) (top + row.y - this.componentScroll);
+
+            if (y + row.h < top || y > bottom)
+            {
+                continue;
+            }
+
+            if (row.kind == ComponentRow.CATEGORY)
+            {
+                this.drawListSectionLabel(graphics, d, left, right, y, row.h, this.categoryLabel("#" + row.categoryId), 0);
+                continue;
+            }
+
+            if (row.kind == ComponentRow.PINNED)
+            {
+                this.drawListSectionLabel(graphics, d, left, right, y, row.h, this.tr("xcore.ui.pinned"), 0);
+                continue;
+            }
+
+            if (row.kind == ComponentRow.HIDDEN_HEADER)
+            {
+                final boolean hover = mouseX >= left && mouseX <= right && mouseY >= y && mouseY <= y + row.h;
+
+                if (hover)
+                {
+                    d.roundedRect(left, y + 2.0F, right - left, row.h - 4.0F, 6.0F, tint(this.raisedBg(), 0x99));
+                }
+
+                final int cy = y + row.h / 2;
+
+                if (this.hiddenComponentsExpanded)
+                {
+                    this.drawIcon(d, "chevDown", left + 12.0F, cy, this.theme.textMuted());
+                }
+                else
+                {
+                    this.drawIcon(d, "chevRight", left + 12.0F, cy, this.theme.textMuted());
+                }
+
+                this.drawTextScaled(graphics, this.tr("xcore.ui.hidden_components", row.hiddenCount), left + 24.0F,
+                        cy - 4.0F, this.theme.textMuted(), 1.0F);
+                continue;
+            }
+
+            this.drawComponentRowV2(graphics, d, row, y, left, right, mouseX, mouseY);
+        }
+
+        if (this.componentDragActive && this.componentDropY >= 0)
+        {
+            d.roundedRect(left, this.componentDropY - 1.0F, right - left, 2.0F, 1.0F, this.theme.accent());
+            d.circle(left - 1.0F, this.componentDropY, 3.5F, 0.0F, this.theme.accent());
+        }
+
+        this.popClip(graphics);
+
+        if (this.componentContentHeight > bottom - top)
+        {
+            final int x = paneR - 6;
+            final int trackH = bottom - top;
+            final int thumbH = Math.max(18, trackH * trackH / this.componentContentHeight);
+            final int maxScroll = Math.max(1, this.componentContentHeight - trackH);
+            final int thumbY = top + (int) ((trackH - thumbH) * this.componentScroll / maxScroll);
+            d.roundedRect(x, top, 3.0F, trackH, 1.5F, tint(this.theme.textMuted(), 0x22));
+            d.roundedRect(x, thumbY, 3.0F, thumbH, 1.5F, tint(this.theme.textMuted(), 0xCC));
+        }
+    }
+
+    private void drawListSectionLabel(GuiGraphics graphics, GuiDraw2D d, int left, int right, int y, int h,
+            String label, int extraPad)
+    {
+        final int cy = y + h / 2;
+        this.drawTextScaled(graphics, label, left + 2.0F, cy - 4.0F, this.theme.textMuted(), 0.9F);
+        final int lw = this.textWS(label, 0.9F);
+        d.rect(left + lw + 10.0F, cy, Math.max(0, right - left - lw - 10.0F), 1.0F, this.theme.divider());
+    }
+
+    private void drawComponentRowV2(GuiGraphics graphics, GuiDraw2D d, ComponentRow row, int y, int left, int right,
+            int mouseX, int mouseY)
+    {
+        final ConfigGroup group = row.group;
+        final int h = row.h;
+        final boolean hidden = row.kind == ComponentRow.HIDDEN_GROUP;
+        final String componentId = "group:" + group.id();
+        final boolean feature = group.feature();
+        final boolean enabled = !feature || this.store.get(group.enabledId()).asBoolean();
+        final boolean selected = componentId.equals(this.selectedComponentId) && !hidden;
+        final boolean dragging = this.componentDragActive && group.id().equals(this.componentDragId);
+        final boolean hover = mouseX >= left && mouseX <= right && mouseY >= y && mouseY <= y + h;
+        final float x0 = left;
+        final float x1 = right;
+        final float cy = y + h / 2.0F;
+
+        if (dragging)
+        {
+            d.roundedRect(x0, y + 1.0F, x1 - x0, h - 2.0F, 6.0F, tint(this.raisedBg(), 0xFF));
+            d.roundedOutline(x0, y + 1.0F, x1 - x0, h - 2.0F, 6.0F, 1.0F, this.accentLine());
+        }
+        else if (selected)
+        {
+            d.roundedRect(x0, y + 1.0F, x1 - x0, h - 2.0F, 6.0F, this.raisedBg());
+            d.roundedOutline(x0, y + 1.0F, x1 - x0, h - 2.0F, 6.0F, 1.0F, this.theme.divider());
+            d.roundedRect(x0 + 0.5F, y + 9.0F, 2.0F, h - 18.0F, 1.0F, this.theme.accent());
+        }
+        else if (hover)
+        {
+            d.roundedRect(x0, y + 1.0F, x1 - x0, h - 2.0F, 6.0F, tint(this.raisedBg(), 0x99));
+        }
+
+        float tx = x0 + 10.0F;
+
+        if (this.layoutEditing)
+        {
+            this.drawIcon(d, "grip", x0 + 10.0F, cy, this.theme.textMuted());
+            tx = x0 + 22.0F;
+        }
+
+        final float tile = 26.0F;
+        d.roundedRect(tx, cy - tile / 2.0F, tile, tile, 6.0F, selected ? raisedBg() : raisedBg());
+        this.drawIcon(d, this.componentIconKey(group), tx + tile / 2.0F, cy,
+                selected ? this.theme.text() : this.theme.textMuted());
+
+        final float nameX = tx + tile + 10.0F;
+        float tailStart = x1 - 8.0F;
+
+        if (this.layoutEditing)
+        {
+            tailStart = right - 62.0F;
+        }
+        else if (feature)
+        {
+            tailStart = right - 42.0F;
+        }
+
+        final int nameMax = Math.max(40, Math.round(tailStart - nameX - 8.0F));
+        final String name = this.groupLabelOf(group);
+        final int nameColor = hidden ? this.theme.textMuted() : (enabled ? this.theme.text() : this.theme.textMuted());
+        this.drawTextScaled(graphics, this.trimToScaled(name, nameMax, 1.18F), nameX, cy - 12.0F, nameColor, 1.18F);
+
+        final int itemCount = this.visibleOptions(group.id()).size() + (feature ? 1 : 0);
+        final int modCount = this.countModified(group);
+        String sub = this.tr("xcore.ui.items_count", itemCount);
+
+        if (modCount > 0)
+        {
+            sub = sub + " · " + this.tr("xcore.ui.items_modified", modCount);
+        }
+
+        this.drawTextScaled(graphics, this.trimToScaled(sub, nameMax, 1.0F), nameX, cy + 3.0F,
+                modCount > 0 ? this.theme.accent() : this.theme.textMuted(), 1.0F);
+
+        if (this.layoutEditing)
+        {
+            final int span = this.componentSpan(group);
+            final int maxSpan = this.componentMaxSpan(group);
+            this.drawIcon(d, span >= 2 ? "box" : "layout", right - 50.0F, cy, span >= 2 ? this.theme.accent() : this.theme.textMuted());
+            this.drawIcon(d, this.componentPinned(group) ? "star" : "starOff", right - 31.0F, cy,
+                    this.componentPinned(group) ? this.theme.accent() : this.theme.textMuted());
+            this.drawIcon(d, "eyeOff", right - 13.0F, cy, this.theme.textMuted());
+            return;
+        }
+
+        if (feature)
+        {
+            final float swX = right - 34.0F;
+            final String bind = this.store.get(group.keybindId()).asString();
+
+            if (bind != null && !bind.isEmpty())
+            {
+                final int cw = Math.max(20, this.textW(bind) + 12);
+                this.drawChip(graphics, d, swX - 8.0F - cw, cy - 9.0F, cw, 18.0F, bind, true);
+            }
+
+            final float anim = this.toggleShown(group.enabledId(), enabled);
+            this.drawSwitchV2(d, swX, cy - 8.0F, enabled, anim);
+        }
+        else
+        {
+            this.drawIcon(d, "chevRight", right - 14.0F, cy, this.theme.textMuted());
+        }
+    }
+
+    private void drawDetailHeaderV2(GuiGraphics graphics, GuiDraw2D d, Row row, int y, int left, int right,
+            int mouseX, int mouseY)
+    {
+        if (this.layoutEditing)
+        {
+            this.drawInspectorV2(graphics, d, row, y, left, right, mouseX, mouseY);
+            return;
+        }
+
+        final ConfigGroup group = row.group;
+        final boolean feature = group.feature();
+        final float tx = left;
+        final float ty = y + 14.0F;
+        final String title = this.groupLabelOf(group);
+        final float tw = this.drawTextScaled(graphics, title, tx, ty, this.theme.text(), 1.6F);
+        float bx = tx + tw + 8.0F;
+        final String badge = this.tr(feature ? "xcore.ui.badge_feature" : "xcore.ui.badge_section");
+        final int bw = this.textW(badge) + 12;
+        d.roundedRect(bx, ty + 1.0F, bw, 14.0F, 4.0F, feature ? this.theme.accentSoft() : this.raisedBg());
+        this.drawTextScaled(graphics, badge, bx + 6.0F, ty + 4.0F,
+                feature ? this.theme.accent() : this.theme.textMuted(), 1.0F);
+        bx += bw + 6.0F;
+
+        if (this.componentPinned(group))
+        {
+            final String pin = this.tr("xcore.ui.pinned");
+            final int pw = this.textW(pin) + 26;
+            d.roundedRect(bx, ty + 1.0F, pw, 14.0F, 4.0F, this.raisedBg());
+            this.drawIcon(d, "pin", bx + 9.0F, ty + 8.0F, this.theme.accent());
+            this.drawTextScaled(graphics, pin, bx + 16.0F, ty + 4.0F, this.theme.accent(), 1.0F);
+        }
+
+        final String desc = this.groupCommentText(group);
+
+        if (!desc.isEmpty())
+        {
+            this.drawWrappedV2(graphics, desc, tx, ty + 24.0F, right - left, 2, this.theme.textMuted());
+        }
+
+        if (feature)
+        {
+            final int cy = y + 84;
+            final int resetW = 74;
+            final int resetX = this.listRight() - resetW;
+            final int bindW = this.featureKeybindW();
+            final int triggerW = this.featureTriggerW(group.settingsId());
+            final int toggleX = this.featureToggleX();
+            final int keybindX = this.featureKeybindX();
+            final int triggerX = this.featureTriggerX(group);
+            final boolean enabled = this.store.get(group.enabledId()).asBoolean();
+
+            final String en = this.tr("xcore.ui.enable_label");
+            this.drawTextScaled(graphics, en, toggleX - 8.0F - this.textW(en), cy - 4.0F, this.theme.textMuted(), 1.0F);
+            final float anim = this.toggleShown(group.enabledId(), enabled);
+            this.drawSwitchV2(d, toggleX, cy - 8.0F, enabled, anim);
+
+            final String hk = this.tr("xcore.ui.keybind_label");
+            this.drawTextScaled(graphics, hk, keybindX - 8.0F - this.textW(hk), cy - 4.0F, this.theme.textMuted(), 1.0F);
+            final String bind = this.store.get(group.keybindId()).asString();
+            final boolean capturing = group.keybindId().equals(this.captureId);
+            final String bindText = capturing ? this.captureChordText()
+                    : (bind.isEmpty() ? this.tr("xcore.ui.keybind_unset") : bind);
+            this.drawChip(graphics, d, keybindX, cy - 10.0F, bindW, 20.0F, this.trimToScaled(bindText, bindW - 12, 1.0F), true);
+
+            final String trg = this.tr("xcore.ui.trigger_label");
+            this.drawTextScaled(graphics, trg, triggerX - 8.0F - this.textW(trg), cy - 4.0F, this.theme.textMuted(), 1.0F);
+            final KeybindSettings settings = this.store.get(group.settingsId()).asKeybindSettings();
+            final boolean triggerOpen = group.settingsId().equals(this.captureSettingsId);
+            final String triggerText = this.triggerText(settings);
+            this.box(d, triggerX, cy - 10.0F, triggerW, 20.0F, 10.0F, this.raisedBg(),
+                    triggerOpen ? this.accentLine() : this.theme.divider());
+            this.drawTextScaled(graphics, this.trimToScaled(triggerText, triggerW - 12, 1.0F), triggerX + 7.0F,
+                    cy - 4.0F, this.theme.textMuted(), 1.0F);
+
+            this.box(d, resetX, cy - 13.0F, resetW, 26.0F, 5.0F, this.raisedBg(), this.theme.divider());
+            this.drawTextScaled(graphics, this.tr("xcore.ui.hold_reset"), resetX + (resetW - this.textW(this.tr("xcore.ui.hold_reset"))) / 2.0F,
+                    cy - 4.0F, this.theme.textMuted(), 1.0F);
+            this.drawHoldProgress(d, resetX, cy - 13.0F, resetW, 26.0F, "group_reset:" + group.id());
+        }
+        else
+        {
+            final String label = this.tr("xcore.ui.reset_group");
+            final int rw = this.textW(label) + 24;
+            final int rx = this.listRight() - rw;
+            final int ry = y + row.h - 34;
+            final boolean hov = mouseX >= rx && mouseX <= rx + rw && mouseY >= ry && mouseY <= ry + 24;
+            this.box(d, rx, ry, rw, 24.0F, 5.0F, hov ? raisedBg() : this.raisedBg(), this.theme.divider());
+            this.drawTextScaled(graphics, label, rx + 12.0F, ry + 8.0F, this.theme.textMuted(), 1.0F);
+            this.drawHoldProgress(d, rx, ry, rw, 24.0F, "group_reset:" + group.id());
+        }
+
+        d.rect(left, y + row.h - 1.0F, right - left, 1.0F, this.theme.divider());
+    }
+
+    private void drawInspectorV2(GuiGraphics graphics, GuiDraw2D d, Row row, int y, int left, int right,
+            int mouseX, int mouseY)
+    {
+        final ConfigGroup group = row.group;
+        final List<ConfigGroup> order = this.visibleComponentOrder();
+        final int position = order.indexOf(group) + 1;
+        final int span = this.componentSpan(group);
+        final int maxSpan = this.componentMaxSpan(group);
+        final boolean pinned = this.componentPinned(group);
+        final float x = left;
+        final int w = right - left;
+
+        this.drawTextScaled(graphics, this.tr("xcore.ui.inspector_title"), x, y + 14.0F, this.theme.text(), 1.5F);
+        final int tw = this.textWS(this.tr("xcore.ui.inspector_title"), 1.5F);
+        final String badge = this.tr("xcore.ui.badge_layout");
+        final int bw = this.textW(badge) + 12;
+        d.roundedRect(x + tw + 8.0F, y + 15.0F, bw, 14.0F, 4.0F, this.theme.accentSoft());
+        this.drawTextScaled(graphics, badge, x + tw + 14.0F, y + 18.0F, this.theme.accent(), 1.0F);
+        this.drawWrappedV2(graphics, this.tr("xcore.ui.inspector_desc"), x, y + 38.0F, w, 2, this.theme.textMuted());
+
+        final int cardY = y + 66;
+        final int cardH = 216;
+        d.roundedRect(x, cardY, w, cardH, 8.0F, this.panelBg());
+        d.roundedOutline(x, cardY, w, cardH, 8.0F, 1.0F, this.theme.divider());
+        final int rowH = 34;
+        float ry = cardY + 8.0F;
+
+        this.drawInspectorKV(graphics, d, x + 14.0F, ry, w - 28.0F, this.tr("xcore.ui.inspector_current"), null);
+        final String name = this.groupLabelOf(group);
+        final float nx = x + w - 14.0F - this.textW(name) - 26.0F;
+        d.roundedRect(nx, ry + 7.0F, 20.0F, 20.0F, 5.0F, this.raisedBg());
+        this.drawIcon(d, this.componentIconKey(group), nx + 10.0F, ry + 17.0F, this.theme.text());
+        this.drawTextScaled(graphics, name, nx + 26.0F, ry + 11.0F, this.theme.text(), 1.0F);
+        ry += rowH;
+        d.rect(x + 14.0F, ry, w - 28.0F, 1.0F, this.theme.divider());
+
+        final String cat = this.tr("xcore.ui.all");
+        final String posText = this.tr("xcore.ui.inspector_position_value", position);
+        this.drawInspectorKV(graphics, d, x + 14.0F, ry, w - 28.0F, this.tr("xcore.ui.inspector_position"), posText);
+        ry += rowH;
+        d.rect(x + 14.0F, ry, w - 28.0F, 1.0F, this.theme.divider());
+
+        this.drawInspectorKV(graphics, d, x + 14.0F, ry, w - 28.0F, this.tr("xcore.ui.inspector_span"), null);
+        final String s1 = this.tr("xcore.ui.span_half");
+        final String s2 = this.tr("xcore.ui.span_full");
+        final int segH = 24;
+        final int w1 = this.textW(s1) + 16;
+        final int w2 = this.textW(s2) + 16;
+        final int segW = w1 + w2 + 4;
+        final int segX = Math.round(x + w - 14.0F - segW);
+        final int segY = Math.round(ry + 5.0F);
+        d.roundedRect(segX, segY, segW, segH, 5.0F, this.raisedBg());
+        this.inspectorSpan1X = segX;
+        this.inspectorSpan1Y = segY;
+        this.inspectorSpan1W = w1;
+        this.inspectorSpan2X = segX + w1 + 2;
+        this.inspectorSpan2W = w2;
+        this.inspectorSpanH = segH;
+
+        if (span < 2)
+        {
+            d.roundedRect(segX + 2.0F, segY + 2.0F, w1, segH - 4.0F, 4.0F, this.theme.accentSoft());
+        }
+        else
+        {
+            d.roundedRect(segX + w1 + 2.0F, segY + 2.0F, w2, segH - 4.0F, 4.0F, this.theme.accentSoft());
+        }
+
+        this.drawTextScaled(graphics, s1, segX + 2.0F + (w1 - this.textW(s1)) / 2.0F, segY + 8.0F,
+                span < 2 ? this.theme.accent() : this.theme.textMuted(), 1.0F);
+        this.drawTextScaled(graphics, s2, segX + w1 + 4.0F + (w2 - this.textW(s2)) / 2.0F, segY + 8.0F,
+                span >= 2 ? this.theme.accent() : this.theme.textMuted(), 1.0F);
+        ry += rowH;
+        d.rect(x + 14.0F, ry, w - 28.0F, 1.0F, this.theme.divider());
+
+        this.drawInspectorKV(graphics, d, x + 14.0F, ry, w - 28.0F, this.tr("xcore.ui.inspector_pin"), null);
+        this.inspectorPinX = Math.round(x + w - 14.0F - INSPECTOR_SWITCH_W);
+        this.inspectorPinY = Math.round(ry + 9.0F);
+        this.drawSwitchV2(d, this.inspectorPinX, this.inspectorPinY, pinned, pinned ? 1.0F : 0.0F);
+        ry += rowH;
+        d.rect(x + 14.0F, ry, w - 28.0F, 1.0F, this.theme.divider());
+
+        this.drawInspectorKV(graphics, d, x + 14.0F, ry, w - 28.0F, this.tr("xcore.ui.inspector_hide"), null);
+        this.inspectorHideX = Math.round(x + w - 14.0F - INSPECTOR_SWITCH_W);
+        this.inspectorHideY = Math.round(ry + 9.0F);
+        this.drawSwitchV2(d, this.inspectorHideX, this.inspectorHideY, false, 0.0F);
+
+        final int btnY = cardY + cardH + 12;
+        final int btnH = 28;
+        final int halfW = (w - 10) / 2;
+        final boolean h1 = mouseX >= x && mouseX <= x + halfW && mouseY >= btnY && mouseY <= btnY + btnH;
+        final boolean h2 = mouseX >= x + halfW + 10 && mouseX <= x + w && mouseY >= btnY && mouseY <= btnY + btnH;
+        this.inspectorRestoreX = Math.round(x);
+        this.inspectorRestoreY = btnY;
+        this.inspectorRestoreW = halfW;
+        this.inspectorRestoreH = btnH;
+        this.inspectorResetAllX = Math.round(x + halfW + 10);
+        this.inspectorResetAllY = btnY;
+        this.inspectorResetAllW = w - halfW - 10;
+        this.inspectorResetAllH = btnH;
+
+        this.box(d, x, btnY, halfW, btnH, 5.0F, h1 ? raisedBg() : this.raisedBg(), this.theme.divider());
+        final String r1 = this.tr("xcore.ui.inspector_restore");
+        this.drawIcon(d, "reset", x + 14.0F, btnY + btnH / 2.0F, this.theme.textMuted());
+        this.drawTextScaled(graphics, r1, x + 24.0F, btnY + 10.0F, this.theme.text(), 1.0F);
+
+        this.box(d, x + halfW + 10.0F, btnY, w - halfW - 10, btnH, 5.0F, h2 ? tint(this.theme.danger(), 0x22) : this.raisedBg(),
+                tint(this.theme.danger(), 0x55));
+        final String r2 = this.tr("xcore.ui.inspector_reset_all");
+        this.drawTextScaled(graphics, r2, x + halfW + 10.0F + ((w - halfW - 10) - this.textW(r2)) / 2.0F, btnY + 10.0F,
+                this.theme.danger(), 1.0F);
+        this.drawHoldProgress(d, this.inspectorRestoreX, btnY, halfW, btnH, "layout_reset:group:" + group.id());
+        this.drawHoldProgress(d, this.inspectorResetAllX, btnY, this.inspectorResetAllW, btnH, "layout_reset_all");
+
+        float ty = btnY + btnH + 16.0F;
+        ty = this.drawInspectorTip(graphics, d, x, ty, w, this.tr("xcore.ui.tip_drag"), null);
+        ty = this.drawInspectorTip(graphics, d, x, ty, w, this.tr("xcore.ui.tip_move"), new String[] {"Shift", "↑", "↓"});
+        ty = this.drawInspectorTip(graphics, d, x, ty, w, this.tr("xcore.ui.tip_pin_hide"), new String[] {"P", "H"});
+        ty = this.drawInspectorTip(graphics, d, x, ty, w, this.tr("xcore.ui.tip_done"), new String[] {"Esc"});
+    }
+
+    private void drawInspectorKV(GuiGraphics graphics, GuiDraw2D d, float x, float y, float w, String key, String value)
+    {
+        this.drawTextScaled(graphics, key, x, y + 11.0F, this.theme.textMuted(), 1.0F);
+
+        if (value != null)
+        {
+            this.drawTextScaled(graphics, value, x + w - this.textW(value), y + 11.0F, this.theme.text(), 1.0F);
+        }
+    }
+
+    private float drawInspectorTip(GuiGraphics graphics, GuiDraw2D d, float x, float y, float w, String text,
+            String[] keys)
+    {
+        float kx = x;
+
+        if (keys != null)
+        {
+            for (final String key : keys)
+            {
+                final int kw = Math.max(14, this.textW(key) + 8);
+                d.roundedRect(kx, y - 1.0F, kw, 14.0F, 4.0F, this.raisedBg());
+                this.drawTextScaled(graphics, key, kx + (kw - this.textW(key)) / 2.0F, y + 2.0F, this.theme.textMuted(), 1.0F);
+                kx += kw + 3.0F;
+            }
+
+            kx += 4.0F;
+        }
+        else
+        {
+            this.drawIcon(d, "grip", kx + 4.0F, y + 6.0F, this.theme.textMuted());
+            kx += 14.0F;
+        }
+
+        this.drawTextScaled(graphics, this.trimToScaled(text, Math.round(x + w - kx), 1.0F), kx, y + 2.0F,
+                this.theme.textMuted(), 1.0F);
+        return y + 22.0F;
+    }
+
+    private void drawRowSetV2(GuiGraphics graphics, GuiDraw2D d, List<Row> rowSet, float scrollValue, int offset,
+            int left, int right, int top, int bottom, int mouseX, int mouseY)
+    {
+        for (final Row row : rowSet)
+        {
+            final int y = (int) (top + row.y - scrollValue + offset);
+
+            if (row.header)
+            {
+                if (row.detailHeader)
+                {
+                    if (y + row.h < top || y > bottom)
+                    {
+                        continue;
+                    }
+
+                    this.drawDetailHeaderV2(graphics, d, row, y, left, right, mouseX, mouseY);
+                }
+
+                continue;
+            }
+
+            if (this.layoutEditing)
+            {
+                continue;
+            }
+
+            if (y + row.h < top || y > bottom)
+            {
+                continue;
+            }
+
+            this.optionRowV2(graphics, d, row, y, left, right, mouseX, mouseY);
+        }
+    }
+
+    private void optionRowV2(GuiGraphics graphics, GuiDraw2D d, Row row, int y, int left, int right,
+            int mouseX, int mouseY)
+    {
+        final OptionSpec spec = row.spec;
+        final int baseH = this.baseHeight(spec);
+        final int cy = y + baseH / 2;
+        final boolean disabled = this.isDisabled(spec);
+        final boolean dangerous = spec.has(OptionFlag.DANGEROUS);
+        final boolean listKind = spec.kind() == OptionKind.LIST || spec.kind() == OptionKind.STRING_LIST
+                || spec.kind() == OptionKind.STRUCTURED_LIST;
+        final boolean hover = mouseX >= left - 4 && mouseX <= right + 4 && mouseY >= y && mouseY <= y + row.h
+                && this.popupOpen() == false;
+
+        if (hover)
+        {
+            d.roundedRect(left - 4.0F, y + 1.0F, right - left + 8.0F, baseH - 2.0F, 4.0F, tint(this.raisedBg(), 0x66));
+        }
+
+        final boolean modified = this.store.isModified(spec.id());
+        final String label = this.labelOf(spec);
+        final float labelX = left;
+        final int labelMax = Math.max(40, this.controlX() - left - 14);
+
+        if (listKind)
+        {
+            if (this.listAnimOf(spec.id()) > 0.5F)
+            {
+                this.drawIcon(d, "chevDown", labelX + 5.0F, cy, this.theme.textMuted());
+            }
+            else
+            {
+                this.drawIcon(d, "chevRight", labelX + 5.0F, cy, this.theme.textMuted());
+            }
+        }
+
+        final float lx = listKind ? labelX + 14.0F : labelX;
+        final float lw = this.drawTextScaled(graphics, this.trimToScaled(label, labelMax - (listKind ? 14 : 0), 1.1F),
+                lx, cy - 5.0F, disabled ? this.theme.textMuted() : (dangerous ? this.theme.danger() : this.theme.text()), 1.1F);
+
+        if (modified)
+        {
+            d.circle(lx + lw + 7.0F, cy, 2.6F, 0.0F, this.theme.accent());
+        }
+
+        if (listKind)
+        {
+            this.control(graphics, d, spec, y, left, right, mouseX, mouseY);
+        }
+        else
+        {
+            this.controlV2(graphics, d, spec, y, left, right, mouseX, mouseY);
+        }
+
+        final int aw = this.actionW();
+        final int resetX = this.resetX();
+        final int btnY = cy - aw / 2;
+        final boolean inBtn = mouseY >= btnY && mouseY <= btnY + aw && mouseX >= resetX && mouseX <= resetX + aw
+                && !this.popupOpen();
+        final boolean active = modified || this.hasUndo(spec.id());
+
+        if (active || hover)
+        {
+            if (inBtn)
+            {
+                d.roundedRect(resetX, btnY, aw, aw, 4.0F, this.raisedBg());
+            }
+
+            this.drawIcon(d, "reset", resetX + aw / 2.0F, cy, inBtn ? this.theme.text() : (active ? this.theme.accent() : this.theme.textMuted()));
+        }
+
+        if (this.keyboardFocused(row))
+        {
+            this.drawKeyboardFocus(d, left, y, right, baseH);
+        }
+
+        d.rect(left, y + baseH - 1.0F, right - left, 1.0F, this.theme.divider());
+
+        if (listKind && this.listAnimOf(spec.id()) > 0.001F)
+        {
+            this.expandedEntries(graphics, d, spec, row, y, left, right, mouseX, mouseY);
+        }
+    }
+
+    private void controlV2(GuiGraphics graphics, GuiDraw2D d, OptionSpec spec, int y, int left, int right,
+            int mouseX, int mouseY)
+    {
+        final OptionValue value = this.store.get(spec.id());
+        final int x = this.controlX();
+        final int cr = this.controlRight();
+        final int cw = Math.max(40, cr - x);
+        final int cy = y + this.baseHeight(spec) / 2;
+
+        switch (spec.kind())
+        {
+            case BOOLEAN:
+            {
+                final boolean on = value.asBoolean();
+                final float anim = this.toggleShown(spec.id(), on);
+                this.drawSwitchV2(d, cr - 28.0F, cy - 8.0F, on, anim);
+                break;
+            }
+            case BOOLEAN_KEY:
+            {
+                final boolean on = value.asBoolean();
+                final float anim = this.toggleShown(spec.id(), on);
+                final int tx = cr - 28;
+                this.drawSwitchV2(d, tx, cy - 8.0F, on, anim);
+                final int bx = x;
+                final int bindW = Math.max(40, tx - 8 - bx);
+                final String bindId = spec.hotkeyId();
+                final boolean has = bindId != null && this.schema.find(bindId) != null;
+                final boolean capturing = bindId != null && bindId.equals(this.captureId);
+                final String chord = has ? this.store.get(bindId).asString() : "";
+                final String text = !has ? this.tr("xcore.ui.keybind_missing")
+                        : capturing ? this.captureChordText()
+                        : (chord.isEmpty() ? this.tr("xcore.ui.keybind_unset") : chord);
+                this.box(d, bx, cy - 11.0F, bindW, 22.0F, 5.0F, this.raisedBg(),
+                        capturing ? this.accentLine() : this.theme.divider());
+                this.drawTextScaled(graphics, this.trimToScaled(text, bindW - 12, 1.0F), bx + 7.0F, cy - 4.0F,
+                        capturing ? this.theme.accent() : this.theme.text(), 1.0F);
+                break;
+            }
+            case INT:
+            case DOUBLE:
+            {
+                final boolean inputMode = this.numberInput(spec);
+                final int nx = this.numberLeft();
+                final int trackW = 150;
+                final int btnX = cr - this.numToggleW();
+
+                if (inputMode)
+                {
+                    final int w = trackW;
+                    final boolean editing = spec.id().equals(this.editId);
+                    this.box(d, nx, cy - 12.0F, w, 24.0F, 5.0F, this.raisedBg(),
+                            editing ? this.accentLine() : this.theme.divider());
+                    final String text = editing ? (this.editBuffer == null ? "" : this.editBuffer)
+                            : this.numberText(spec, value);
+                    this.recordTextField(spec.id(), text, nx + 7, cy - 4, w - 14, 96);
+
+                    if (editing)
+                    {
+                        this.drawTextSelection(graphics, d, spec.id(), this.editBuffer, nx + 7, cy - 4, w - 14);
+                        this.drawTextScaled(graphics, this.editBuffer, nx + 7.0F, cy - 4.0F, this.theme.text(), 1.0F);
+                        final int caret = nx + 7 + this.textW(this.editBuffer.substring(0,
+                                Math.min(this.editCursor, this.editBuffer.length())));
+                        final int caretH = this.caretHeight();
+                        d.rect(caret, cy - caretH / 2.0F, 1.0F, caretH, this.theme.accent());
+                    }
+                    else
+                    {
+                        this.drawTextScaled(graphics, this.trimToScaled(text, w - 14, 1.0F), nx + 7.0F, cy - 4.0F,
+                                this.theme.text(), 1.0F);
+                    }
+
+                    final String sl = this.tr("xcore.ui.slider");
+                    this.drawTextScaled(graphics, sl, cr - this.textW(sl), cy - 4.0F, this.theme.textMuted(), 1.0F);
+                    break;
+                }
+
+                final Float shown = this.shownRatio.get(spec.id());
+                final boolean dragging = spec.id().equals(this.dragId);
+                final OptionValue preview = dragging ? this.dragPreview.get(spec.id()) : null;
+                final OptionValue shownValue = preview == null ? value : preview;
+                final double ratio = dragging || shown == null ? spec.ratioOf(shownValue) : shown.floatValue();
+                final float fillW = Math.max(2.0F, (float) (trackW * ratio));
+                d.roundedRect(nx, cy - 1.5F, trackW, 3.0F, 1.5F, this.trackOff());
+                d.roundedRect(nx, cy - 1.5F, fillW, 3.0F, 1.5F, this.theme.accent());
+                d.circle(nx + fillW, cy, dragging ? 5.6F : 5.0F, 0.0F, 0x33000000);
+                d.circle(nx + fillW, cy, dragging ? 5.2F : 4.6F, 0.0F, this.knobColor());
+
+                final String number = this.numberText(spec, shownValue);
+                this.drawTextScaled(graphics, number, cr - this.textW(number), cy - 4.0F, this.theme.text(), 1.0F);
+                break;
+            }
+            case ENUM:
+            {
+                final int index = value.asEnumIndex();
+                final String name = index >= 0 && index < spec.enumNames().size()
+                        ? this.tr(spec.enumLabel(index)) : "?";
+                final boolean open = spec.id().equals(this.dropId);
+                final int sw = Math.min(cw, 160);
+                final int sx = cr - sw;
+                this.box(d, sx, cy - 12.0F, sw, 24.0F, 5.0F, this.raisedBg(), open ? this.accentLine() : this.theme.divider());
+                this.drawTextScaled(graphics, this.trimToScaled(name, sw - 28, 1.0F), sx + 8.0F, cy - 4.0F, this.theme.text(), 1.0F);
+                this.drawIcon(d, "chevDown", sx + sw - 12.0F, cy, this.theme.textMuted());
+                break;
+            }
+            case COLOR:
+            {
+                final int argb = value.asColor();
+                final String hex = String.format("#%06X", Integer.valueOf(argb & 0x00FFFFFF));
+                final int sw = 122;
+                final int sx = cr - sw;
+                this.box(d, sx, cy - 12.0F, sw, 24.0F, 5.0F, this.raisedBg(), this.theme.divider());
+                d.roundedRect(sx + 5.0F, cy - 7.0F, 14.0F, 14.0F, 3.0F, argb | 0xFF000000);
+                d.roundedOutline(sx + 5.0F, cy - 7.0F, 14.0F, 14.0F, 3.0F, 1.0F, 0x33FFFFFF);
+                this.drawTextScaled(graphics, hex, sx + 25.0F, cy - 4.0F, this.theme.text(), 1.0F);
+                break;
+            }
+            case STRING:
+            {
+                final boolean editing = spec.id().equals(this.editId);
+                final int sw = Math.min(cw, 170);
+                final int sx = cr - sw;
+                this.box(d, sx, cy - 12.0F, sw, 24.0F, 5.0F, this.raisedBg(), editing ? this.accentLine() : this.theme.divider());
+                this.recordTextField(spec.id(), editing ? this.editBuffer : value.asString(), sx + 8, cy - 4, sw - 16, 96);
+
+                if (editing)
+                {
+                    this.drawTextSelection(graphics, d, spec.id(), this.editBuffer, sx + 8, cy - 4, sw - 16);
+                    this.drawTextScaled(graphics, this.editBuffer, sx + 8.0F, cy - 4.0F, this.theme.text(), 1.0F);
+                    final int caret = sx + 8 + this.textW(this.editBuffer.substring(0,
+                            Math.min(this.editCursor, this.editBuffer.length())));
+                    final int caretH = this.caretHeight();
+                    d.rect(caret, cy - caretH / 2.0F, 1.0F, caretH, this.theme.accent());
+                }
+                else
+                {
+                    this.drawTextScaled(graphics, this.trimToScaled(value.asString(), sw - 16, 1.0F), sx + 8.0F, cy - 4.0F,
+                            this.theme.text(), 1.0F);
+                }
+
+                break;
+            }
+            case KEYBIND:
+            {
+                final boolean capturing = spec.id().equals(this.captureId);
+                final String chord = value.asString();
+                final int sw = Math.min(cw, 150);
+                final int sx = cr - sw;
+                this.box(d, sx, cy - 12.0F, sw, 24.0F, 5.0F, this.raisedBg(), capturing ? this.accentLine() : this.theme.divider());
+                final String text = capturing ? this.captureChordText()
+                        : (chord.isEmpty() ? this.tr("xcore.ui.keybind_unset") : chord);
+                this.drawTextScaled(graphics, this.trimToScaled(text, sw - 16, 1.0F), sx + 8.0F, cy - 4.0F,
+                        capturing ? this.theme.accent() : this.theme.text(), 1.0F);
+                break;
+            }
+            case KEYBIND_SETTINGS:
+            {
+                final KeybindSettings settings = value.asKeybindSettings();
+                final boolean open = spec.id().equals(this.captureSettingsId);
+                final int sw = Math.min(cw, 150);
+                final int sx = cr - sw;
+                this.box(d, sx, cy - 12.0F, sw, 24.0F, 5.0F, this.raisedBg(), open ? this.accentLine() : this.theme.divider());
+                this.drawTextScaled(graphics, this.trimToScaled(this.triggerText(settings), sw - 16, 1.0F), sx + 8.0F,
+                        cy - 4.0F, this.theme.textMuted(), 1.0F);
+                break;
+            }
+            case ACTION:
+            {
+                final String text = spec.actionLabel() == null ? this.tr("xcore.ui.execute")
+                        : this.tr(spec.actionLabel());
+                final int bw = Math.min(cw, Math.max(90, this.textW(text) + 28));
+                final int bx = cr - bw;
+                this.box(d, bx, cy - 12.0F, bw, 24.0F, 5.0F, this.raisedBg(), this.theme.divider());
+                this.drawTextScaled(graphics, text, bx + (bw - this.textW(text)) / 2.0F, cy - 4.0F, this.theme.text(), 1.0F);
+                break;
+            }
+            default:
+                this.control(graphics, d, spec, y, left, right, mouseX, mouseY);
+                break;
+        }
     }
 
     private void header(GuiGraphics graphics, GuiDraw2D d)
@@ -4638,12 +6370,12 @@ public abstract class ConfigScreenBase extends Screen
 
     int switcherW()
     {
-        return Math.max(132, Math.min(180, this.panelW() / 4));
+        return 168;
     }
 
     int switcherX()
     {
-        return this.panelW() - 16 - this.switcherW();
+        return this.panelW() - 14 - 28 - 4 - 28 - 8 - this.layoutBtnWidth() - 10 - this.switcherW();
     }
 
     private int switcherItemH()
@@ -4760,7 +6492,7 @@ public abstract class ConfigScreenBase extends Screen
     private boolean switcherButtonHit(double mouseX, double mouseY)
     {
         return mouseX >= this.switcherX() && mouseX <= this.switcherX() + this.switcherW()
-                && mouseY >= 9 && mouseY <= 29;
+                && mouseY >= 8 && mouseY <= 36;
     }
 
     private boolean switcherClick(double mouseX, double mouseY, int button)
@@ -5070,17 +6802,17 @@ public abstract class ConfigScreenBase extends Screen
 
     private int sidebarListTop()
     {
-        return this.panelY() + HEADER_H + 8;
+        return this.panelY() + HEADER_H + (this.sidebarW() <= UiMetrics.RAIL_W + 2 ? 10 : 32);
     }
 
     private int sidebarListBottom()
     {
-        return this.panelY() + this.panelH() - BOTTOM_H - 6 - DEBUG_BTN_H - 8;
+        return this.panelY() + this.panelH() - BOTTOM_H - 54;
     }
 
     private float sidebarMaxScroll()
     {
-        final float content = this.categoryKeys().size() * 24.0F;
+        final float content = this.categoryKeys().size() * 30.0F;
         return Math.max(0.0F, content - (this.sidebarListBottom() - this.sidebarListTop()));
     }
 
@@ -5139,15 +6871,15 @@ public abstract class ConfigScreenBase extends Screen
             final int oldOffset = Math.round(-height * t * this.pageDir);
             final int newOffset = Math.round(height * (1.0F - t) * this.pageDir);
 
-            this.drawRowSet(graphics, d, this.pageOldRows, this.pageOldScroll, oldOffset,
-                    left, right, top, bottom, -100000, -100000, false);
-            this.drawRowSet(graphics, d, this.rows, this.scroll, newOffset,
-                    left, right, top, bottom, mouseX, mouseY, true);
+            this.drawRowSetV2(graphics, d, this.pageOldRows, this.pageOldScroll, oldOffset,
+                    left, right, top, bottom, -100000, -100000);
+            this.drawRowSetV2(graphics, d, this.rows, this.scroll, newOffset,
+                    left, right, top, bottom, mouseX, mouseY);
         }
         else
         {
-            this.drawRowSet(graphics, d, this.rows, this.scroll, 0,
-                    left, right, top, bottom, mouseX, mouseY, true);
+            this.drawRowSetV2(graphics, d, this.rows, this.scroll, 0,
+                    left, right, top, bottom, mouseX, mouseY);
         }
 
         this.popClip(graphics);
@@ -5353,7 +7085,7 @@ public abstract class ConfigScreenBase extends Screen
 
     int[] debugButtonBoundsForTest()
     {
-        return new int[] { this.debugButtonX(), this.debugButtonY(), this.debugButtonW(), DEBUG_BTN_H };
+        return new int[] { this.debugSwitchX, this.debugSwitchY, this.debugSwitchW, this.debugSwitchH };
     }
 
     private boolean debugButtonClick(double mouseX, double mouseY)
@@ -5363,10 +7095,15 @@ public abstract class ConfigScreenBase extends Screen
             return false;
         }
 
-        final int x = this.debugButtonX();
-        final int y = this.debugButtonY();
+        if (this.debugSwitchX < 0)
+        {
+            return false;
+        }
 
-        if (mouseX < x || mouseX > x + this.debugButtonW() || mouseY < y || mouseY > y + DEBUG_BTN_H)
+        final int x = this.debugSwitchX;
+        final int y = this.debugSwitchY;
+
+        if (mouseX < x || mouseX > x + this.debugSwitchW || mouseY < y || mouseY > y + this.debugSwitchH)
         {
             return false;
         }
@@ -5379,7 +7116,7 @@ public abstract class ConfigScreenBase extends Screen
 
     void enableScissor(GuiGraphics graphics, int x1, int y1, int x2, int y2)
     {
-        final float s = this.uiScale();
+        final float s = this.renderScale();
         final int ox = this.compactModal ? this.compactOffsetX() : 0;
         final int oy = this.compactModal ? this.compactOffsetY() : 0;
         graphics.enableScissor(Math.round((x1 + ox) * s), Math.round((y1 + oy) * s),
@@ -5405,7 +7142,7 @@ public abstract class ConfigScreenBase extends Screen
         }
 
         this.clipRects.push(new int[]{left, top, right, bottom});
-        final float s = this.uiScale();
+        final float s = this.renderScale();
         final int ox = this.compactModal ? this.compactOffsetX() : 0;
         final int oy = this.compactModal ? this.compactOffsetY() : 0;
 
@@ -6313,9 +8050,7 @@ public abstract class ConfigScreenBase extends Screen
 
     private int sliderTrackW(OptionSpec spec)
     {
-        final int btnX = this.controlRight() - this.numToggleW();
-        final int reserve = Math.max(40, this.textW("0.000"));
-        return Math.max(30, btnX - 8 - reserve - this.controlX());
+        return 150;
     }
 
     private int sliderTrackW()
@@ -7018,12 +8753,12 @@ public abstract class ConfigScreenBase extends Screen
 
     double logicalX(double x)
     {
-        return x / this.uiScale() - (this.compactModal ? this.compactOffsetX() : 0);
+        return x / this.renderScale() - (this.compactModal ? this.compactOffsetX() : 0);
     }
 
     double logicalY(double y)
     {
-        return y / this.uiScale() - (this.compactModal ? this.compactOffsetY() : 0);
+        return y / this.renderScale() - (this.compactModal ? this.compactOffsetY() : 0);
     }
 
     public boolean handleClick(double mouseX, double mouseY, int button)
@@ -7233,6 +8968,12 @@ public abstract class ConfigScreenBase extends Screen
             return true;
         }
 
+        if (!this.compactModal && !this.popupOpen() && this.topBarButtonClick(mouseX, mouseY))
+        {
+            UiSounds.click();
+            return true;
+        }
+
         if (!this.compactModal && !this.popupOpen() && this.switcherButtonHit(mouseX, mouseY))
         {
             this.openSwitcher();
@@ -7240,8 +8981,22 @@ public abstract class ConfigScreenBase extends Screen
             return true;
         }
 
-        if (!this.compactModal && mouseX >= this.searchX && mouseX <= this.searchX + SEARCH_W
-                && mouseY >= this.searchY && mouseY <= this.searchY + 20)
+        if (!this.compactModal && button == 0 && this.detailResetX >= 0
+                && mouseX >= this.detailResetX && mouseX <= this.detailResetX + this.detailResetW
+                && mouseY >= this.detailResetY && mouseY <= this.detailResetY + this.detailResetH)
+        {
+            final ConfigGroup sel = this.selectedComponentGroup();
+
+            if (sel != null)
+            {
+                this.beginHold("group_reset:" + sel.id());
+                UiSounds.click();
+                return true;
+            }
+        }
+
+        if (!this.compactModal && mouseX >= this.searchX && mouseX <= this.searchX + this.searchW
+                && mouseY >= this.searchY && mouseY <= this.searchY + 28)
         {
             this.syncImeBox();
             this.searchFocused = true;
@@ -7437,8 +9192,8 @@ public abstract class ConfigScreenBase extends Screen
 
         final int cy = this.rowY(row) + this.baseHeight(spec) / 2;
 
-        return mouseY >= cy - 8 && mouseY <= cy + 8
-                && mouseX >= this.controlX() && mouseX <= this.controlX() + this.sliderTrackW(spec) + 6
+        return mouseY >= cy - 10 && mouseY <= cy + 10
+                && mouseX >= this.numberLeft() - 6 && mouseX <= this.numberLeft() + this.sliderTrackW(spec) + 6
                 && mouseX < this.controlRight() - this.numToggleW();
     }
 
@@ -7448,20 +9203,54 @@ public abstract class ConfigScreenBase extends Screen
         {
             if (this.layoutEditing)
             {
-                final int aw = this.actionW();
-                final int resetX = this.listLeft() + 2;
-                final int resetAllX = resetX + aw + 8;
-                final int by = y + row.h - ACTION_H - 4;
+                final ConfigGroup g = row.group;
+                final LayoutStore ls = this.layoutStore();
 
-                if (mouseX >= resetX && mouseX <= resetX + aw && mouseY >= by && mouseY <= by + ACTION_H)
+                if (this.inspectorRestoreX >= 0 && mouseX >= this.inspectorRestoreX
+                        && mouseX <= this.inspectorRestoreX + this.inspectorRestoreW
+                        && mouseY >= this.inspectorRestoreY && mouseY <= this.inspectorRestoreY + this.inspectorRestoreH)
                 {
-                    this.beginHold("layout_reset:group:" + row.group.id());
+                    this.beginHold("layout_reset:group:" + g.id());
                     return true;
                 }
 
-                if (mouseX >= resetAllX && mouseX <= resetAllX + aw && mouseY >= by && mouseY <= by + ACTION_H)
+                if (this.inspectorResetAllX >= 0 && mouseX >= this.inspectorResetAllX
+                        && mouseX <= this.inspectorResetAllX + this.inspectorResetAllW
+                        && mouseY >= this.inspectorResetAllY && mouseY <= this.inspectorResetAllY + this.inspectorResetAllH)
                 {
                     this.beginHold("layout_reset_all");
+                    return true;
+                }
+
+                if (ls != null && this.inspectorSpan1X >= 0 && mouseY >= this.inspectorSpan1Y
+                        && mouseY <= this.inspectorSpan1Y + this.inspectorSpanH)
+                {
+                    if (mouseX >= this.inspectorSpan1X && mouseX <= this.inspectorSpan1X + this.inspectorSpan1W)
+                    {
+                        ls.setSpan("group:" + g.id(), 1);
+                        return true;
+                    }
+
+                    if (mouseX >= this.inspectorSpan2X && mouseX <= this.inspectorSpan2X + this.inspectorSpan2W)
+                    {
+                        ls.setSpan("group:" + g.id(), 2);
+                        return true;
+                    }
+                }
+
+                if (this.inspectorPinX >= 0 && mouseX >= this.inspectorPinX - 4
+                        && mouseX <= this.inspectorPinX + INSPECTOR_SWITCH_W + 4
+                        && mouseY >= this.inspectorPinY - 4 && mouseY <= this.inspectorPinY + INSPECTOR_SWITCH_H + 4)
+                {
+                    this.toggleSelectedPin();
+                    return true;
+                }
+
+                if (this.inspectorHideX >= 0 && mouseX >= this.inspectorHideX - 4
+                        && mouseX <= this.inspectorHideX + INSPECTOR_SWITCH_W + 4
+                        && mouseY >= this.inspectorHideY - 4 && mouseY <= this.inspectorHideY + INSPECTOR_SWITCH_H + 4)
+                {
+                    this.hideSelectedComponent();
                     return true;
                 }
 
@@ -7470,11 +9259,12 @@ public abstract class ConfigScreenBase extends Screen
 
             if (!row.group.feature())
             {
-                final int aw = this.actionW();
-                final int resetX = this.listRight() - aw;
-                final int by = y + row.h - ACTION_H - 4;
+                final String label = this.tr("xcore.ui.reset_group");
+                final int rw = this.textW(label) + 24;
+                final int resetX = this.listRight() - rw;
+                final int by = y + row.h - 34;
 
-                if (mouseX >= resetX && mouseX <= resetX + aw && mouseY >= by && mouseY <= by + ACTION_H)
+                if (mouseX >= resetX && mouseX <= resetX + rw && mouseY >= by && mouseY <= by + 24)
                 {
                     this.beginHold("group_reset:" + row.group.id());
                 }
@@ -7511,15 +9301,14 @@ public abstract class ConfigScreenBase extends Screen
             return true;
         }
 
-        final int aw = this.actionW();
+        final int aw = 74;
         final int bindW = this.featureKeybindW();
         final int triggerW = this.featureTriggerW(group.settingsId());
-        final int resetX = this.resetX();
+        final int resetX = this.listRight() - aw;
         final boolean groupUndo = this.hasGroupUndo(group);
-        final int clusterRight = resetX - FEATURE_GAP;
-        final int triggerX = clusterRight - triggerW;
-        final int keybindX = triggerX - FEATURE_GAP - bindW;
-        final int toggleX = keybindX - FEATURE_GAP - FEATURE_TOGGLE_W;
+        final int toggleX = this.featureToggleX();
+        final int keybindX = this.featureKeybindX();
+        final int triggerX = this.featureTriggerX(group);
         final int chevX = this.listLeft() + 4;
 
         if (button != 0)
@@ -7544,7 +9333,7 @@ public abstract class ConfigScreenBase extends Screen
         if (mouseX >= triggerX && mouseX <= triggerX + triggerW)
         {
             this.captureSettingsId = group.settingsId();
-            this.triggerPopup.open(group.settingsId(), triggerX, y + this.h(FEATURE_H));
+            this.triggerPopup.open(group.settingsId(), triggerX, y + 86);
             return true;
         }
 
@@ -7552,7 +9341,7 @@ public abstract class ConfigScreenBase extends Screen
         {
             if (button == 0)
             {
-                this.beginCapture(group.keybindId(), keybindX, y, keybindX + bindW, y + this.h(FEATURE_H));
+                this.beginCapture(group.keybindId(), keybindX, y + 68, keybindX + bindW, y + 100);
             }
 
             return true;
@@ -7728,18 +9517,19 @@ public abstract class ConfigScreenBase extends Screen
             {
                 final int toggleW = this.numToggleW();
                 final int btnX = cr - toggleW;
+                final int nx = this.numberLeft();
 
                 if (mouseX >= btnX && mouseX <= cr)
                 {
-                    return Math.abs(dy) <= 9;
+                    return Math.abs(dy) <= 10;
                 }
 
                 if (this.numberInput(spec))
                 {
-                    return mouseX >= x && mouseX <= btnX - 6 && Math.abs(dy) <= 10;
+                    return mouseX >= nx && mouseX <= nx + this.sliderTrackW(spec) && Math.abs(dy) <= 12;
                 }
 
-                return mouseX >= x && mouseX <= x + this.sliderTrackW(spec) + 6 && Math.abs(dy) <= 8;
+                return mouseX >= nx - 6 && mouseX <= nx + this.sliderTrackW(spec) + 6 && Math.abs(dy) <= 10;
             }
             case ENUM:
             case COLOR:
@@ -7872,7 +9662,7 @@ public abstract class ConfigScreenBase extends Screen
 
                 if (this.numberInput(spec))
                 {
-                    if (mouseX >= this.controlX() && mouseX <= btnX - 6)
+                    if (mouseX >= this.numberLeft() && mouseX <= this.numberLeft() + this.sliderTrackW(spec))
                     {
                         this.beginEdit(spec.id(), this.numberText(spec, this.store.get(spec.id())));
                         this.beginTextFieldDrag(spec.id(), mouseX);
@@ -8636,7 +10426,7 @@ public abstract class ConfigScreenBase extends Screen
     private void setFromMouse(OptionSpec spec, double mouseX)
     {
         final double ratio = Math.max(0.0D, Math.min(1.0D,
-                (mouseX - this.controlX()) / Math.max(1, this.sliderTrackW(spec))));
+                (mouseX - this.numberLeft()) / Math.max(1, this.sliderTrackW(spec))));
         final OptionValue next = spec.fromRatio(ratio);
 
         if (deferredSlider(spec))
@@ -8662,13 +10452,13 @@ public abstract class ConfigScreenBase extends Screen
 
         for (final String key : this.categoryKeys())
         {
-            if (mouseY >= y && mouseY <= y + 22)
+            if (mouseY >= y && mouseY <= y + 28)
             {
                 this.selectCategory(key);
                 return true;
             }
 
-            y += 24;
+            y += 30;
         }
 
         return false;
@@ -10285,9 +12075,9 @@ public abstract class ConfigScreenBase extends Screen
 
         final OptionSpec spec = row.spec;
         final List<String> names = spec.enumNames();
-        final int x = this.controlX();
-        final int pw = Math.max(60, this.rowRight(spec) - x);
-        final int itemH = 16;
+        final int pw = Math.min(Math.max(60, this.rowRight(spec) - this.controlX()), 160);
+        final int x = this.controlRight() - pw;
+        final int itemH = 20;
         final int visible = Math.min(names.size(), 8);
         final int fullH = visible * itemH + 4;
         final int y = Math.max(this.listTop(), Math.min(this.rowY(row) + this.baseHeight(spec) - 2,
@@ -10322,7 +12112,7 @@ public abstract class ConfigScreenBase extends Screen
                 d.roundedRect(x + 2.0F, iy + 1.0F, pw - 4.0F, itemH - 2.0F, 4.0F, this.theme.panelAlt());
             }
 
-            this.drawText(graphics, this.trimTo(this.tr(spec.enumLabel(i)), pw - 24), x + 9, iy + 4,
+            this.drawText(graphics, this.trimTo(this.tr(spec.enumLabel(i)), pw - 24), x + 9, iy + 6,
                     current ? this.theme.accent() : this.theme.text(), false);
 
             if (current)
@@ -10346,10 +12136,10 @@ public abstract class ConfigScreenBase extends Screen
             return false;
         }
 
-        final int itemH = 16;
+        final int itemH = 20;
         final int visible = Math.min(row.spec.enumNames().size(), 8);
-        final int x = this.controlX();
-        final int pw = Math.max(60, this.rowRight(row.spec) - x);
+        final int pw = Math.min(Math.max(60, this.rowRight(row.spec) - this.controlX()), 160);
+        final int x = this.controlRight() - pw;
         final int fullH = visible * itemH + 4;
         final int y = Math.max(this.listTop(), Math.min(this.rowY(row) + this.baseHeight(row.spec) - 2,
                 this.listBottom() - fullH - 8));

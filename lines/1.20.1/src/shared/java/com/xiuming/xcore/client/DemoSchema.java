@@ -29,8 +29,8 @@ public final class DemoSchema
                         .category("general", "xcore.category.general").comment("xcore.group.general.comment"))
                 .group(ConfigGroup.of("ui", "xcore.group.ui", 5).category("general", "xcore.category.general").comment("xcore.group.ui.comment"))
                 .group(ConfigGroup.section("display", "xcore.group.display", 10).category("general", "xcore.category.general").comment("xcore.group.display.comment"))
-                .group(ConfigGroup.feature("particles", "xcore.group.particles", 15).category("general", "xcore.category.general").comment("xcore.group.particles.comment"))
-                .group(ConfigGroup.feature("highlight", "xcore.group.highlight", 20).category("general", "xcore.category.general").debugOnly(true).comment("xcore.group.highlight.comment"))
+                .group(ConfigGroup.feature("particles", "xcore.group.particles", 15).category("general", "xcore.category.general").comment("xcore.group.particles.comment").comment("xcore.group.particles.comment"))
+                .group(ConfigGroup.feature("highlight", "xcore.group.highlight", 20).category("general", "xcore.category.general").comment("xcore.group.highlight.comment").debugOnly(true).comment("xcore.group.highlight.comment"))
 
                 .group(ConfigGroup.section("path", "xcore.group.path", 22).category("path", "xcore.category.path").comment("xcore.group.path.comment"))
                 .group(ConfigGroup.section("path_move", "xcore.group.path_move", 23).category("path", "xcore.category.path"))
@@ -38,7 +38,7 @@ public final class DemoSchema
                 .group(ConfigGroup.section("path_plan", "xcore.group.path_plan", 25).category("path", "xcore.category.path"))
                 .group(ConfigGroup.section("path_special", "xcore.group.path_special", 26).category("path", "xcore.category.path"))
                 .group(ConfigGroup.section("path_route", "xcore.group.path_route", 27).category("path", "xcore.category.path"))
-                .group(ConfigGroup.section("hud", "xcore.group.hud", 40).category("general", "xcore.category.general").comment("xcore.group.hud.comment"))
+                .group(ConfigGroup.section("hud", "xcore.group.hud", 40).category("general", "xcore.category.general").comment("xcore.group.hud.comment").comment("xcore.group.hud.comment"))
                 .group(ConfigGroup.of("demo", "xcore.group.demo", 50).category("demo", "xcore.category.demo").debugOnly(true).comment("xcore.group.demo.comment"))
                 .group(ConfigGroup.section("demo_lists", "xcore.group.demo_lists", 51).category("demo", "xcore.category.demo").debugOnly(true))
                 .group(ConfigGroup.of("debug", "xcore.group.debug", 90).category("general", "xcore.category.general").comment("xcore.group.debug.comment"));

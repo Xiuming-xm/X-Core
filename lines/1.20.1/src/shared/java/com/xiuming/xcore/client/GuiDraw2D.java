@@ -145,6 +145,36 @@ public final class GuiDraw2D implements Draw2D
         this.roundedRect(centerX - radius, centerY - radius, radius * 2.0F, radius * 2.0F, radius, argb);
     }
 
+    public void circle(float centerX, float centerY, float radius, float thickness, int argb)
+    {
+        if (thickness <= 0.0F)
+        {
+            this.circle(centerX, centerY, radius, argb);
+            return;
+        }
+
+        if (SdfRectRenderer.available())
+        {
+            SdfRectRenderer.circle(this.graphics, this.fx(centerX), this.fy(centerY), radius * this.scale,
+                    thickness * this.scale, argb);
+            return;
+        }
+
+        final int segments = 20;
+        float px = centerX + radius + thickness / 2.0F;
+        float py = centerY;
+
+        for (int i = 1; i <= segments; i++)
+        {
+            final double a = Math.PI * 2.0D * i / segments;
+            final float nx = centerX + (float) Math.cos(a) * (radius + thickness / 2.0F);
+            final float ny = centerY + (float) Math.sin(a) * (radius + thickness / 2.0F);
+            this.line(px, py, nx, ny, thickness, argb);
+            px = nx;
+            py = ny;
+        }
+    }
+
     public void triangleDown(float centerX, float centerY, float width, float height, int argb)
     {
         if (SdfRectRenderer.available())

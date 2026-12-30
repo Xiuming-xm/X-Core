@@ -199,14 +199,13 @@ public final class ConfigUiDevHarness
         verify(screen.fadeAlphaForTest() <= 0.001F, "打开淡入可完成");
         verify(UiSounds.countForTest("open") == 1, "打开界面触发一次开场音效");
         verify(screen.resetX() == screen.controlRight() + 8
-                && screen.resetX() + screen.actionW() <= screen.listRight() - 16
+                && screen.resetX() + screen.actionW() <= screen.listRight() + 1
                 && screen.labelColumnWForTest() >= 48
-                && screen.labelColumnWForTest() <= Math.max(48, (screen.listRight() - screen.listLeft() - 16) / 2)
                 && screen.controlColumnWForTest() >= 60,
-                "v36 操作按钮紧邻控件列，右侧保留至少 16px 空白，标签列不超过一半");
+                "设计稿：重置图标紧邻控件列并贴详情右内边距，标签列与控件列有效");
         verify(screen.labelColumnWForTest() + screen.controlColumnWForTest() + 8 + screen.actionW()
-                <= screen.listRight() - screen.listLeft() - 16,
-                "v36 标签列、控件列与操作按钮总宽不超出内容区");
+                <= screen.listRight() - screen.listLeft() + 1,
+                "设计稿：标签列、控件列与操作按钮总宽不超出内容区");
 
         runStoreTests();
 
@@ -650,9 +649,12 @@ public final class ConfigUiDevHarness
 
         uiStore.set("selftest.toggle", OptionValue.ofBoolean(true));
         uiStore.flush();
+        screen.layoutEditing = true;
+        screen.rebuild();
+        final int[] holdBounds = screen.layoutResetAllBoundsForTest();
         final double scale = screen.uiScaleForTest();
-        final double rx = (screen.resetAllButtonX + screen.resetAllButtonW / 2.0) * scale;
-        final double ry = (screen.resetAllButtonY + 10.0) * scale;
+        final double rx = (holdBounds[0] + holdBounds[2] / 2.0) * scale;
+        final double ry = (holdBounds[1] + 10.0) * scale;
         screen.handleClickForTest(rx, ry, 0);
         screen.handleRelease(rx, ry, 0);
         try
