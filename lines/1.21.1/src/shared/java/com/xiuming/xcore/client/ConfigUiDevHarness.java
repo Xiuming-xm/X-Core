@@ -682,6 +682,9 @@ public final class ConfigUiDevHarness
         verify(ls.resolved().components(com.xiuming.xcore.layout.LayoutRegion.LIST).size() > 0
                 && !ls.isModified(), "布局：全部重置恢复默认");
 
+        screen.handleKey(256, false);
+        verify(!screen.layoutEditing && !screen.closingForTest(), "布局编辑：Esc 先退出编辑模式");
+
         if (screen.uiMode != com.xiuming.xcore.gui.UiMetrics.Mode.SPLIT)
         {
             screen.detailOpen = true;

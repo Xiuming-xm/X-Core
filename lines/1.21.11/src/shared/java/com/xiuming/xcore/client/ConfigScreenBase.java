@@ -3033,6 +3033,8 @@ public abstract class ConfigScreenBase extends Screen
             {
                 ls.resetAll();
             }
+
+            this.resetAll();
         }
         else if (key.startsWith("layout_reset:"))
         {
@@ -9147,17 +9149,20 @@ public abstract class ConfigScreenBase extends Screen
                 final ConfigGroup g = row.group;
                 final LayoutStore ls = this.layoutStore();
 
-                if (this.inspectorRestoreX >= 0 && mouseX >= this.inspectorRestoreX
-                        && mouseX <= this.inspectorRestoreX + this.inspectorRestoreW
-                        && mouseY >= this.inspectorRestoreY && mouseY <= this.inspectorRestoreY + this.inspectorRestoreH)
+                final int ix = this.listLeft();
+                final int iw = this.listRight() - ix;
+                final int btnY = y + 66 + 216 + 12;
+                final int btnH = 28;
+                final int halfW = (iw - 10) / 2;
+
+                if (mouseX >= ix && mouseX <= ix + halfW && mouseY >= btnY && mouseY <= btnY + btnH)
                 {
                     this.beginHold("layout_reset:group:" + g.id());
                     return true;
                 }
 
-                if (this.inspectorResetAllX >= 0 && mouseX >= this.inspectorResetAllX
-                        && mouseX <= this.inspectorResetAllX + this.inspectorResetAllW
-                        && mouseY >= this.inspectorResetAllY && mouseY <= this.inspectorResetAllY + this.inspectorResetAllH)
+                if (mouseX >= ix + halfW + 10 && mouseX <= ix + iw
+                        && mouseY >= btnY && mouseY <= btnY + btnH)
                 {
                     this.beginHold("layout_reset_all");
                     return true;
@@ -10707,8 +10712,10 @@ public abstract class ConfigScreenBase extends Screen
         if (this.rowClickPending)
         {
             final boolean sameButton = button == this.rowClickButton;
+            final double lx = this.logicalX(mouseX);
+            final double ly = this.logicalY(mouseY);
             final boolean click = sameButton
-                    && Math.hypot(mouseX - this.rowClickX, mouseY - this.rowClickY) <= ROW_CLICK_SLOP;
+                    && Math.hypot(lx - this.rowClickX, ly - this.rowClickY) <= ROW_CLICK_SLOP;
             this.rowClickPending = false;
 
             if (click && this.clickRowAt(this.rowClickX, this.rowClickY, this.rowClickButton))
